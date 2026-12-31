@@ -1,0 +1,244 @@
+import { metres, type Pair } from "./signal";
+const el = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as T;
+const dialog = document.querySelector("dialog")!;
+el("info").onclick = () => dialog.showModal();
+el("close").onclick = () => dialog.close();
+const file = el<HTMLInputElement>("file"),
+  drop = el("drop"),
+  video = document.querySelector("video")!,
+  canvas = document.querySelector("canvas")!,
+  temp = el<HTMLInputElement>("temp");
+let pairs: Pair[] = [],
+  duration = 0,
+  levels: Float32Array = new Float32Array(),
+  selected = 0,
+  url = "",
+  controller: AbortController;
+drop.onclick = (e) => {
+  if (e.target !== file) file.click();
+};
+file.onchange = () => {
+  if (file.files?.[0]) start(file.files[0]);
+};
+drop.ondragover = (e) => {
+  e.preventDefault();
+  drop.classList.add("over");
+};
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => {
+  e.preventDefault();
+  drop.classList.remove("over");
+  if (e.dataTransfer?.files[0]) start(e.dataTransfer.files[0]);
+};
+el("demo").onclick = () => start();
+function screen(name: string) {
+  for (const id of ["home", "busy", "results"]) el(id).hidden = id !== name;
+  window.scrollTo(0, 0);
+}
+function reset() {
+  controller?.abort();
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  URL.revokeObjectURL(url);
+  file.value = "";
+  screen("home");
+}
+document
+  .querySelectorAll<HTMLButtonElement>(".reset")
+  .forEach((button) => (button.onclick = reset));
+async function start(upload?: File) {
+  controller = new AbortController();
+  const signal = controller.signal;
+  screen("busy");
+  el("error").textContent = "";
+  const progress = document.querySelector("progress")!;
+  progress.value = 0;
+  el("phase").textContent = "Opening video…";
+  try {
+    const { analyze } = await import("./analyze");
+    const blob =
+      upload ?? (await (await fetch("/demo.mp4", { signal })).blob());
+    const result = await analyze(
+      blob,
+      (value) => {
+        if (value - progress.value < 0.003) return;
+        progress.value = value;
+        el("phase").textContent =
+          value < 0.25 ? "Listening for booms…" : "Looking for flashes…";
+      },
+      signal,
+    );
+    if (signal.aborted) return;
+    ({ duration, levels, pairs } = result);
+    selected = 0;
+    el("source").textContent =
+      upload?.name ?? "Sample video · simulated bursts";
+    el("fallback").hidden = true;
+    video.onerror = () => {
+      if (video.hasAttribute("src")) el("fallback").hidden = false;
+    };
+    video.src = url = URL.createObjectURL(blob);
+    screen("results");
+    render();
+  } catch (err) {
+    if (signal.aborted) return;
+    reset();
+    el("error").textContent =
+      err instanceof Error && /^(Choose|This browser)/.test(err.message)
+        ? err.message
+        : "Couldn’t read this video. Try a normal-speed MP4 or MOV with audio.";
+    console.warn(err);
+  }
+}
+function draw() {
+  if (!duration) return;
+  const ctx = canvas.getContext("2d")!,
+    w = canvas.width;
+  ctx.clearRect(0, 0, w, 160);
+  ctx.fillStyle = "#6894aa";
+  let peak = 0.0001;
+  for (const l of levels) peak = Math.max(peak, l);
+  for (let i = 0; i < w; i += 3) {
+    let v = 0;
+    for (
+      let j = Math.floor((i * levels.length) / w);
+      j < ((i + 3) * levels.length) / w;
+      j++
+    )
+      v = Math.max(v, levels[j] ?? 0);
+    const h = 2 + 68 * Math.sqrt(v / peak);
+    ctx.fillRect(i, 80 - h, 2, h * 2);
+  }
+  pairs.forEach(({ flash, boom }, i) => {
+    ctx.globalAlpha = i === selected ? 1 : 0.4;
+    ctx.fillStyle = "#ff855f";
+    ctx.fillRect((flash / duration) * w, 5, 4, 150);
+    ctx.fillStyle = "#6ddfd6";
+    ctx.fillRect((boom / duration) * w, 5, 4, 150);
+  });
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "white";
+  ctx.fillRect((video.currentTime / duration) * w, 0, 2, 160);
+  document.querySelector("output")!.textContent =
+    video.currentTime.toFixed(2) + " / " + duration.toFixed(2) + " s";
+}
+function marker() {
+  const tag = el("marker");
+  const burst = pairs
+    .filter(
+      (p) =>
+        p.x !== undefined &&
+        p.flash <= video.currentTime + 0.01 &&
+        video.currentTime - p.flash < 0.95,
+    )
+    .at(-1);
+  tag.hidden = true;
+  if (!burst || !video.videoWidth || !temp.value || !temp.validity.valid)
+    return;
+  const scale = Math.min(
+    video.clientWidth / video.videoWidth,
+    video.clientHeight / video.videoHeight,
+  );
+  const x =
+    video.clientWidth / 2 + ((burst.x ?? 0.5) - 0.5) * scale * video.videoWidth;
+  const y =
+    video.clientHeight / 2 +
+    ((burst.y ?? 0.5) - 0.5) * scale * video.videoHeight;
+  tag.style.left = Math.max(42, Math.min(x, video.clientWidth - 42)) + "px";
+  tag.style.top =
+    Math.max(18, Math.min(y - 32, video.clientHeight - 20)) + "px";
+  tag.textContent = metres(burst, temp.valueAsNumber) + " m";
+  tag.hidden = false;
+}
+video.ontimeupdate = () => {
+  draw();
+  marker();
+};
+video.onloadedmetadata = marker;
+window.onresize = marker;
+canvas.onclick = (e) => {
+  video.currentTime = (e.offsetX / canvas.clientWidth) * duration;
+};
+function render() {
+  el("count").textContent = pairs.length
+    ? pairs.length + " burst" + (pairs.length === 1 ? "" : "s") + " measured"
+    : "No clear matches";
+  const list = el("list");
+  list.replaceChildren();
+  pairs.forEach((pair, index) => {
+    const article = document.createElement("article");
+    const active = index === selected;
+    article.classList.toggle("active", active);
+    article.innerHTML =
+      "<button><span>Burst " +
+      (index + 1) +
+      '</span><span class="delay"></span><strong></strong></button>';
+    article.querySelector("button")!.onclick = () => {
+      selected = index;
+      video.currentTime = Math.min(duration, pair.flash + 0.15);
+      render();
+    };
+    if (active) {
+      const edit = document.createElement("div");
+      edit.className = "edit";
+      for (const key of ["flash", "boom"] as const) {
+        const label = document.createElement("label");
+        label.textContent = key === "flash" ? "Flash (s) " : "Sound (s) ";
+        const field = document.createElement("input");
+        field.type = "number";
+        field.step = "0.001";
+        field.min = "0";
+        field.max = String(duration);
+        field.value = String(+pair[key].toFixed(3));
+        field.onchange = () => {
+          const t = field.valueAsNumber;
+          if (
+            t >= 0 &&
+            t <= duration &&
+            (key === "flash" ? t < pair.boom : t > pair.flash)
+          ) {
+            pair[key] = t;
+            video.currentTime = t;
+            measure();
+            draw();
+          } else field.value = String(pair[key]);
+        };
+        label.append(field);
+        edit.append(label);
+      }
+      const remove = document.createElement("button");
+      remove.textContent = "Remove";
+      remove.onclick = () => {
+        pairs.splice(index, 1);
+        selected = Math.max(index - 1, 0);
+        render();
+      };
+      edit.append(remove);
+      article.append(edit);
+    }
+    list.append(article);
+  });
+  measure();
+  draw();
+}
+function measure() {
+  marker();
+  document.querySelectorAll("article").forEach((a, i) => {
+    const pair = pairs[i];
+    a.querySelector(".delay")!.textContent =
+      (pair.boom - pair.flash).toFixed(2) + " s";
+    a.querySelector("strong")!.textContent =
+      temp.value && temp.validity.valid
+        ? metres(pair, temp.valueAsNumber) + " m"
+        : "—";
+  });
+}
+temp.oninput = measure;
+el("add").onclick = () => {
+  const flash = Math.min(video.currentTime, Math.max(0, duration - 0.1));
+  selected = pairs.push({ flash, boom: Math.min(duration, flash + 1) }) - 1;
+  render();
+  el("list").scrollTop = el("list").scrollHeight;
+};

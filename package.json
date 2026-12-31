@@ -1,0 +1,23 @@
+{
+  "name": "burstline",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "astro build",
+    "dev": "astro dev",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
+    "@hevcjs/mediabunny-plugin": "^0.2.1",
+    "astro": "^7.5.8",
+    "mediabunny": "^1.66.8"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  }
+}

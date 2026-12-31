@@ -1,0 +1,90 @@
+import {
+  Input,
+  BlobSource,
+  ALL_FORMATS,
+  AudioBufferSink,
+  CanvasSink,
+} from "mediabunny";
+import { flashScore, onsets, pairEvents } from "./signal";
+
+export async function analyze(
+  file: Blob,
+  update: (value: number) => void,
+  signal: AbortSignal,
+) {
+  const input = new Input({
+    source: new BlobSource(file),
+    formats: ALL_FORMATS,
+  });
+  const dispose = () => input.dispose();
+  signal.throwIfAborted();
+  signal.addEventListener("abort", dispose);
+  try {
+    const video = await input.getPrimaryVideoTrack();
+    const audio = await input.getPrimaryAudioTrack();
+    if (!video || !audio)
+      throw Error("Choose a video with a recorded audio track.");
+    if ((await video.getCodec()) === "hevc") {
+      const { registerHevcDecoder } = await import("@hevcjs/mediabunny-plugin");
+      await registerHevcDecoder();
+    }
+    if (!(await video.canDecode()) || !(await audio.canDecode()))
+      throw Error(
+        "This browser can’t decode the recording. Try Safari or export as H.264 MP4 with AAC audio.",
+      );
+    const duration = await input.computeDuration();
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 600)
+      throw Error("Choose a clip up to 10 minutes long.");
+    const levels = new Float32Array(Math.ceil(duration * 100));
+    for await (const { buffer, timestamp } of new AudioBufferSink(
+      audio,
+    ).buffers()) {
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const index = Math.floor((timestamp + i / buffer.sampleRate) * 100);
+        if (index >= 0 && index < levels.length)
+          levels[index] += (data[i] ** 2 * 100) / buffer.sampleRate;
+      }
+      update((0.25 * timestamp) / duration);
+    }
+    for (let i = 0; i < levels.length; i++) levels[i] = Math.sqrt(levels[i]);
+    const flashes: number[] = [];
+    const positions = new Map<number, { x: number; y: number }>();
+    let previous: Uint8ClampedArray | undefined;
+    let baseline = 0;
+    const sink = new CanvasSink(video, {
+      width: 128,
+      height: 96,
+      fit: "fill",
+      poolSize: 2,
+    });
+    for await (const { canvas, timestamp } of sink.canvases()) {
+      const pixels = canvas.getContext("2d")!.getImageData(0, 0, 128, 96).data;
+      if (previous) {
+        const { score, x, y } = flashScore(pixels, previous);
+        if (
+          score > Math.max(14, baseline * 3.2) &&
+          timestamp - (flashes.at(-1) ?? -1) > 0.38
+        ) {
+          const t = Math.max(0, timestamp);
+          flashes.push(t);
+          positions.set(t, { x, y });
+        }
+        baseline = 0.85 * baseline + 0.15 * score;
+      }
+      previous = pixels;
+      update(0.25 + (0.75 * timestamp) / duration);
+    }
+    return {
+      duration,
+      levels,
+      pairs: pairEvents(flashes, onsets(levels)).map((pair) => ({
+        ...pair,
+        ...positions.get(pair.flash),
+      })),
+    };
+  } finally {
+    signal.removeEventListener("abort", dispose);
+    dispose();
+  }
+}
