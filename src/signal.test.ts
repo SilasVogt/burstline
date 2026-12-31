@@ -79,3 +79,7 @@ test.each([9.5, 20])(
     expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
   },
 );
+test("a leading sound forces alignment to prioritize match count over similar delays", () => {
+  const pairs = pairEvents([1, 4.1, 6.9], [0.5, 1.6, 5, 8.1]);
+  expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
+});
