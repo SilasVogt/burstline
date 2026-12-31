@@ -58,7 +58,7 @@ import "../style.css";
               Choose video
             </button>
             <b>or drop a video here</b>
-            <div>MP4, MOV, WebM · iPhone videos supported</div>
+            <div>MP4, MOV, WebM · iPhone MOV · Safari 26+</div>
           </div>
           <button id="demo">
             <svg viewBox="0 0 24 24">
@@ -108,7 +108,7 @@ import "../style.css";
               <strong>Estimated distances</strong>
               <label>
                 Air temperature{" "}
-                <input id="temp" type="number" min="-50" max="60" value="20" />{" "}
+                <input id="temp" step="any" type="number" min="-50" max="60" value="20" />{" "}
                 °C
               </label>
             </div>
@@ -140,7 +140,7 @@ import "../style.css";
       <p>
         We look for sudden bright spots in the video and sharp rises in the
         audio. Each flash is paired with an available boom within the next 10
-        seconds, in time order.
+        seconds, favouring similar delays across nearby bursts.
       </p>
       <p>
         At 20 °C, sound travels about 343 metres per second. A 2 second delay

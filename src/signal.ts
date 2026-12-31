@@ -1,25 +1,88 @@
-export type Pair = { flash: number; boom: number; x?: number; y?: number };
+export type Pair = {
+  flash: number;
+  boom?: number;
+  uncertain?: boolean;
+  x?: number;
+  y?: number;
+};
 export const metres = (pair: Pair, temp: number) =>
-  Math.round((pair.boom - pair.flash) * (331.3 + 0.606 * temp));
+  pair.boom === undefined
+    ? undefined
+    : Math.round((pair.boom - pair.flash) * (331.3 + 0.606 * temp));
 
 export function pairEvents(flashes: number[], sounds: number[]) {
-  const result: Pair[] = [];
-  let j = 0;
-  for (const flash of flashes) {
-    while (j < sounds.length && sounds[j] <= flash + 0.025) j++;
-    if (j < sounds.length && sounds[j] - flash <= 10)
-      result.push({ flash, boom: sounds[j++] });
+  // Score monotone one-to-one alignments. Either stream can skip an event.
+  // Nearby flashes with similar delays provide evidence for a shared launch site.
+  const options = flashes.map((f) =>
+    sounds.filter((t) => t > f + 0.025 && t <= f + 10).map((t) => t - f),
+  );
+  const width = sounds.length + 1;
+  const steps = new Uint8Array((flashes.length + 1) * width);
+  let prev = new Int32Array(width);
+  for (let i = 1; i <= flashes.length; i++) {
+    const row = new Int32Array(width);
+    const nearby = options.slice(Math.max(0, i - 5), i + 4);
+    for (let j = 1; j < width; j++) {
+      const index = i * width + j;
+      row[j] = prev[j];
+      if (row[j - 1] > row[j]) {
+        row[j] = row[j - 1];
+        steps[index] = 1;
+      }
+      const delay = sounds[j - 1] - flashes[i - 1];
+      if (delay <= 0.025 || delay > 10) continue;
+      const support =
+        nearby.filter((set) => set.some((d) => Math.abs(d - delay) < 0.16))
+          .length - 1;
+      const score = prev[j - 1] + 10 + Math.min(support, 3) * 7;
+      if (score > row[j]) {
+        row[j] = score;
+        steps[index] = 2;
+      }
+    }
+    prev = row;
   }
-  return result;
+  const matches: Pair[] = [];
+  let i = flashes.length,
+    j = sounds.length;
+  while (i && j) {
+    const step = steps[i * width + j];
+    if (step === 1) {
+      j--;
+      continue;
+    }
+    if (step === 2) matches.push({ flash: flashes[i - 1], boom: sounds[--j] });
+    i--;
+  }
+  return matches.reverse();
 }
 
+export function align(flashes: number[], sounds: number[]) {
+  const matches = new Map(
+    pairEvents(flashes, sounds).map((pair) => [pair.flash, pair.boom]),
+  );
+  return flashes.map((flash) => {
+    const boom = matches.get(flash);
+    const uncertain =
+      boom !== undefined &&
+      (flashes.some(
+        (f) =>
+          f !== flash &&
+          f < boom &&
+          f > boom - 10 &&
+          (matches.get(f) ?? Infinity) > flash,
+      ) ||
+        sounds.some((t) => t !== boom && t > flash && t < boom));
+    return { flash, boom, uncertain };
+  });
+}
+
+// Ignore faint codec pre-echo immediately before a much louder transient.
 // Compare each 10 ms RMS window with the preceding 200 ms of sound.
 export function onsets(levels: Float32Array) {
   const found: number[] = [];
-  let peak = 0;
-  for (const v of levels) peak = Math.max(v, peak);
   for (let i = 1; i < levels.length; i++) {
-    if (levels[i] < Math.max(0.0005, peak * 0.085)) continue;
+    if (levels[i] < Math.max(0.0005, (levels[i + 1] ?? 0) * 0.085)) continue;
     let sum = 0;
     for (let k = Math.max(0, i - 20); k < i; k++) sum += levels[k];
     if (

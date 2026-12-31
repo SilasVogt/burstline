@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import {
+  align,
   accumulateEnergy,
   flashScore,
   metres,
@@ -36,4 +37,34 @@ test("an isolated right-channel boom survives stereo analysis", () => {
   right.fill(0.8, 50, 80);
   accumulateEnergy(levels, 0, 1000, [new Float32Array(100), right]);
   expect(onsets(levels.map(Math.sqrt))).toEqual([0.05]);
+});
+test("a missed boom does not shift later matches", () => {
+  expect(pairEvents([1, 4, 7, 10], [2.4, 8.4, 11.4])).toEqual([
+    { flash: 1, boom: 2.4 },
+    { flash: 7, boom: 8.4 },
+    { flash: 10, boom: 11.4 },
+  ]);
+});
+test("an extra flash can be skipped", () => {
+  expect(
+    pairEvents([1, 1.5, 5, 9, 13], [2.4, 6.4, 10.4, 14.4]).map((p) => p.flash),
+  ).toEqual([1, 5, 9, 13]);
+});
+test("one loud noise does not mask a distant boom", () => {
+  const levels = new Float32Array(400).fill(0.001);
+  levels[30] = 1;
+  levels[220] = 0.02;
+  expect(onsets(levels)).toEqual([0.3, 2.2]);
+});
+test("unmatched flashes stay visible without an invented distance", () => {
+  const rows = align([1, 4, 7, 10], [2.4, 8.4, 11.4]);
+  expect(rows[1].boom).toBeUndefined();
+  expect(metres(rows[1], 20)).toBeUndefined();
+  expect(rows[0].uncertain).toBe(false);
+});
+test("codec pre-echo does not advance an onset", () => {
+  const levels = new Float32Array(40);
+  levels[20] = 0.001;
+  levels[21] = 0.1;
+  expect(onsets(levels)).toEqual([0.21]);
 });

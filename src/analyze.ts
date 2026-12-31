@@ -5,7 +5,7 @@ import {
   AudioBufferSink,
   CanvasSink,
 } from "mediabunny";
-import { flashScore, onsets, pairEvents, accumulateEnergy } from "./signal";
+import { flashScore, onsets, align, accumulateEnergy } from "./signal";
 
 export async function analyze(
   file: Blob,
@@ -30,7 +30,7 @@ export async function analyze(
     }
     if (!(await video.canDecode()) || !(await audio.canDecode()))
       throw Error(
-        "This browser can’t decode the recording. Try Safari or export as H.264 MP4 with AAC audio.",
+        "This browser can’t decode the recording. Try Safari 26+ or current Chrome with H.264/AAC support.",
       );
     const duration = await input.computeDuration();
     if (!Number.isFinite(duration) || duration <= 0 || duration > 600)
@@ -80,7 +80,7 @@ export async function analyze(
     return {
       duration,
       levels,
-      pairs: pairEvents(flashes, onsets(levels)).map((pair) => ({
+      pairs: align(flashes, onsets(levels)).map((pair) => ({
         ...pair,
         ...positions.get(pair.flash),
       })),

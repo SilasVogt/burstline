@@ -169,7 +169,7 @@ function draw() {
     ctx.fillStyle = "#ff855f";
     ctx.fillRect((flash / duration) * w, 5, 4, 150);
     ctx.fillStyle = "#6ddfd6";
-    ctx.fillRect((boom / duration) * w, 5, 4, 150);
+    if (boom !== undefined) ctx.fillRect((boom / duration) * w, 5, 4, 150);
   });
   ctx.globalAlpha = 1;
   ctx.fillStyle = "white";
@@ -195,6 +195,7 @@ function marker() {
   const height = still.hidden ? video.videoHeight : still.naturalHeight;
   if (
     !burst ||
+    burst.boom === undefined ||
     burst.x === undefined ||
     !width ||
     target.hidden ||
@@ -229,7 +230,7 @@ canvas.onclick = (e) => {
 function render() {
   showFrame();
   el("count").textContent = pairs.length
-    ? pairs.length + " burst" + (pairs.length === 1 ? "" : "s") + " measured"
+    ? pairs.length + " burst" + (pairs.length === 1 ? "" : "s") + " to review"
     : "No clear matches";
   const list = el("list");
   list.replaceChildren();
@@ -257,15 +258,16 @@ function render() {
         field.step = "0.001";
         field.min = "0";
         field.max = String(duration);
-        field.value = String(+pair[key].toFixed(3));
+        field.value = pair[key]?.toFixed(3) ?? "";
         field.onchange = () => {
           const t = field.valueAsNumber;
           if (
             t >= 0 &&
             t <= duration &&
-            (key === "flash" ? t < pair.boom : t > pair.flash)
+            (key === "flash" ? t < (pair.boom ?? duration) : t > pair.flash)
           ) {
             pair[key] = t;
+            pair.uncertain = false;
             if (key === "flash") {
               delete pair.x;
               delete pair.y;
@@ -274,7 +276,7 @@ function render() {
             seek(t);
             measure();
             draw();
-          } else field.value = String(pair[key]);
+          } else field.value = String(pair[key] ?? "");
         };
         label.append(field);
         edit.append(label);
@@ -299,9 +301,13 @@ function measure() {
   document.querySelectorAll("article").forEach((a, i) => {
     const pair = pairs[i];
     a.querySelector(".delay")!.textContent =
-      (pair.boom - pair.flash).toFixed(2) + " s";
+      pair.boom === undefined
+        ? "No boom found"
+        : (pair.boom - pair.flash).toFixed(2) +
+          " s" +
+          (pair.uncertain ? " · Check" : "");
     a.querySelector("strong")!.textContent =
-      temp.value && temp.validity.valid
+      pair.boom !== undefined && temp.value && temp.validity.valid
         ? metres(pair, temp.valueAsNumber) + " m"
         : "—";
   });
@@ -309,7 +315,7 @@ function measure() {
 temp.oninput = measure;
 el("add").onclick = () => {
   const flash = Math.min(playhead, Math.max(0, duration - 0.1));
-  selected = pairs.push({ flash, boom: Math.min(duration, flash + 1) }) - 1;
+  selected = pairs.push({ flash }) - 1;
   render();
   el("list").scrollTop = el("list").scrollHeight;
 };
