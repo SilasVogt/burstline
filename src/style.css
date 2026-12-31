@@ -464,3 +464,32 @@ article strong {
   border-radius: 8px;
   white-space: nowrap;
 }
+body {
+  overflow: visible;
+}
+i span {
+  background: #0b0f1ee6;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+}
+#still {
+  width: 100%;
+  height: 34vh;
+  object-fit: contain;
+}
+#still:not([hidden]) + video {
+  height: 54px;
+}
+@media (min-width: 741px) {
+  .art {
+    width: min(69vw, 1020px);
+    transform: translateY(-47%);
+    mask-image:
+      linear-gradient(to right, transparent, #000 33%, #000 85%, transparent),
+      linear-gradient(transparent 1%, black 14%, black 76%, transparent 94%);
+  }
+  i:first-child:before {
+    height: min(16vw, 238px);
+  }
+}

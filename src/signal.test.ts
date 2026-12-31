@@ -1,5 +1,11 @@
 import { test, expect } from "bun:test";
-import { flashScore, metres, onsets, pairEvents } from "./signal";
+import {
+  accumulateEnergy,
+  flashScore,
+  metres,
+  onsets,
+  pairEvents,
+} from "./signal";
 test("distance changes with air temperature", () => {
   const pair = { flash: 1, boom: 3 };
   expect(metres(pair, 20)).toBe(687);
@@ -23,4 +29,11 @@ test("localizes a small flash and ignores fading", () => {
   for (let i = 0; i < 8; i++) b.fill(220, i * 512, i * 512 + 32);
   expect(flashScore(b, a)).toEqual({ score: 220, x: 1 / 32, y: 1 / 24 });
   expect(flashScore(a, b).score).toBe(0);
+});
+test("an isolated right-channel boom survives stereo analysis", () => {
+  const levels = new Float32Array(20);
+  const right = new Float32Array(100);
+  right.fill(0.8, 50, 80);
+  accumulateEnergy(levels, 0, 1000, [new Float32Array(100), right]);
+  expect(onsets(levels.map(Math.sqrt))).toEqual([0.05]);
 });

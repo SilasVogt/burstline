@@ -54,3 +54,20 @@ export function flashScore(
     y: (Math.floor(index / 16) + 0.5) / 12,
   };
 }
+
+// Sum energy, not amplitudes, so opposite-phase stereo channels cannot cancel.
+export function accumulateEnergy(
+  levels: Float32Array,
+  timestamp: number,
+  rate: number,
+  channels: Float32Array[],
+) {
+  const weight = 100 / (rate * channels.length);
+  for (const data of channels) {
+    for (let i = 0; i < data.length; i++) {
+      const index = Math.floor((timestamp + i / rate) * 100);
+      if (index >= 0 && index < levels.length)
+        levels[index] += data[i] ** 2 * weight;
+    }
+  }
+}

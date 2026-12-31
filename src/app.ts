@@ -36,7 +36,20 @@ function screen(name: string) {
   for (const id of ["home", "busy", "results"]) el(id).hidden = id !== name;
   window.scrollTo(0, 0);
 }
+const still = el<HTMLImageElement>("still");
+let showFrame = () => {};
+let snapshot: AbortController | undefined;
 function reset() {
+  snapshot?.abort();
+  showFrame = () => {};
+  still.hidden = true;
+  still.removeAttribute("src");
+  video.onloadedmetadata = null;
+  video.onerror = null;
+  pairs = [];
+  levels = new Float32Array();
+  duration = 0;
+  el("list").replaceChildren();
   controller?.abort();
   video.pause();
   video.removeAttribute("src");
@@ -57,7 +70,7 @@ async function start(upload?: File) {
   progress.value = 0;
   el("phase").textContent = "Opening video…";
   try {
-    const { analyze } = await import("./analyze");
+    const { analyze, stillFrame } = await import("./analyze");
     const blob =
       upload ?? (await (await fetch("/demo.mp4", { signal })).blob());
     const result = await analyze(
@@ -76,9 +89,40 @@ async function start(upload?: File) {
     el("source").textContent =
       upload?.name ?? "Sample video · simulated bursts";
     el("fallback").hidden = true;
-    video.onerror = () => {
-      if (video.hasAttribute("src")) el("fallback").hidden = false;
+    showFrame = async () => {
+      snapshot?.abort();
+      still.hidden = true;
+      const pair = pairs[selected];
+      if (!pair || video.videoWidth || signal.aborted || el("fallback").hidden)
+        return;
+      const token = (snapshot = new AbortController()).signal;
+      try {
+        const src = await stillFrame(
+          blob,
+          Math.min(pair.flash + 0.2, duration - 0.001),
+          token,
+        );
+        if (src && !token.aborted) {
+          still.src = src;
+          still.hidden = false;
+        }
+      } catch {
+        if (!token.aborted)
+          el("fallback").textContent =
+            "Preview unavailable. Use the timing chart to review matches.";
+      }
     };
+    const fallback = () => {
+      if (!video.videoWidth && !signal.aborted) {
+        el("fallback").hidden = false;
+        el("fallback").textContent =
+          "Video playback unavailable. Select a burst to see a still frame.";
+        showFrame();
+      }
+      marker();
+    };
+    video.onloadedmetadata = fallback;
+    video.onerror = fallback;
     video.src = url = URL.createObjectURL(blob);
     screen("results");
     render();
@@ -156,12 +200,13 @@ video.ontimeupdate = () => {
   draw();
   marker();
 };
-video.onloadedmetadata = marker;
+
 window.onresize = marker;
 canvas.onclick = (e) => {
   video.currentTime = (e.offsetX / canvas.clientWidth) * duration;
 };
 function render() {
+  showFrame();
   el("count").textContent = pairs.length
     ? pairs.length + " burst" + (pairs.length === 1 ? "" : "s") + " measured"
     : "No clear matches";
@@ -200,6 +245,11 @@ function render() {
             (key === "flash" ? t < pair.boom : t > pair.flash)
           ) {
             pair[key] = t;
+            if (key === "flash") {
+              delete pair.x;
+              delete pair.y;
+              showFrame();
+            }
             video.currentTime = t;
             measure();
             draw();

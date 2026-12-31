@@ -1,42 +1,160 @@
 ---
-import "../style.css"
+import "../style.css";
 ---
+
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Burstline · Firework distance analyzer</title><link rel="icon" href="/mark.svg"/></head>
-<body>
-<header><a href="/"><img src="/mark.svg" width="38" alt=""/>Burstline</a><button id="info"><span>?</span> How it works</button></header>
-<main>
-<section id="home">
-<div class="art" aria-hidden="true"><i>481 m</i><i>275 m</i><i>652 m</i></div>
-<div class="intro">
-<small>Firework distance analyzer</small>
-<h1>How far away<br/>was that <em>boom?</em></h1>
-<p>Find the distance to each firework in your video by measuring the time between flash and sound.</p>
-<div id="drop">
-<input type="file" id="file" accept="video/*,.mov,.mp4,.webm,.m4v,.mkv" hidden/>
-<button id="pick" class="primary"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>Choose video</button>
-<b>or drop a video here</b>
-<div>MP4, MOV, WebM · iPhone videos supported</div>
-</div>
-<button id="demo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg>Try a sample video</button>
-<div role="alert" id="error"></div>
-</div></section>
-<section hidden id="busy"><small>Analyzing locally</small><h2 id="phase">Opening video…</h2><progress max="1" value="0"></progress><button class="outline reset">Cancel</button></section>
-<section hidden id="results">
-<div class="row"><small id="source"></small><button class="outline reset">New video</button></div>
-<h2 id="count"></h2>
-<div class="grid"><div>
-<div id="player"><video playsinline controls></video><div id="marker" hidden></div></div><p id="fallback" hidden>Preview unavailable for this codec. The timing chart is still available.</p>
-<canvas height="160" width="960" aria-label="Flash and audio timeline"></canvas>
-<div class="row legend"><span>● Flash</span><span>● Sound</span><output></output></div>
-</div><div>
-<div class="row"><strong>Estimated distances</strong><label>Air temperature <input id="temp" type="number" min="-50" max="60" value="20"/> °C</label></div>
-<p class="hint">Select a burst to review its timing. Overlapping fireworks and echoes can cause incorrect matches.</p>
-<div id="list"></div>
-<button id="add" class="outline">+ Add a burst</button>
-</div></div></section>
-</main>
-<footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>Processed on your device. Your video stays private.</footer>
-<dialog><button id="close" aria-label="Close">×</button><small>How it works</small><h2>Light arrives first.</h2><p>We look for sudden bright spots in the video and sharp rises in the audio. Each flash is paired with an available boom within the next 10 seconds, in time order.</p><p>At 20 °C, sound travels about 343 metres per second. A 2 second delay puts the explosion roughly 686 metres from the camera, including its height.</p><p>Use an original, normal-speed clip with clear, separated bursts. Music, edits, echoes and overlapping bursts can throw off the timing. Review or adjust each pair in the results.</p></dialog>
-<script>import "../app"</script>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Burstline · Firework distance analyzer</title>
+    <link rel="icon" href="/mark.svg" />
+  </head>
+  <body>
+    <header>
+      <a href="/">
+        <img src="/mark.svg" width="38" alt="" />
+        Burstline
+      </a>
+      <button id="info">
+        <span>?</span> How it works
+      </button>
+    </header>
+    <main>
+      <section id="home">
+        <div class="art" aria-hidden="true">
+          <i>
+            <span>481 m</span>
+          </i>
+          <i>
+            <span>275 m</span>
+          </i>
+          <i>
+            <span>652 m</span>
+          </i>
+        </div>
+        <div class="intro">
+          <small>Firework distance analyzer</small>
+          <h1>
+            How far away
+            <br />
+            was that <em>boom?</em>
+          </h1>
+          <p>
+            Find the distance to each firework in your video by measuring the
+            time between flash and sound.
+          </p>
+          <div id="drop">
+            <input
+              type="file"
+              id="file"
+              accept="video/*,.mov,.mp4,.webm,.m4v,.mkv"
+              hidden
+            />
+            <button id="pick" class="primary">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 16V3m-6 6 6-6 6 6M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
+              </svg>
+              Choose video
+            </button>
+            <b>or drop a video here</b>
+            <div>MP4, MOV, WebM · iPhone videos supported</div>
+          </div>
+          <button id="demo">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M10 8l6 4-6 4z" fill="currentColor" />
+            </svg>
+            Try a sample video
+          </button>
+          <div role="alert" id="error"></div>
+        </div>
+      </section>
+      <section hidden id="busy">
+        <small>Analyzing locally</small>
+        <h2 id="phase">Opening video…</h2>
+        <progress max="1" value="0"></progress>
+        <button class="outline reset">Cancel</button>
+      </section>
+      <section hidden id="results">
+        <div class="row">
+          <small id="source"></small>
+          <button class="outline reset">New video</button>
+        </div>
+        <h2 id="count"></h2>
+        <div class="grid">
+          <div>
+            <div id="player">
+              <img id="still" alt="Selected burst" hidden />
+              <video playsinline controls></video>
+              <div id="marker" hidden></div>
+            </div>
+            <p id="fallback" hidden>
+              Video playback unavailable. Select a burst to see a still frame.
+            </p>
+            <canvas
+              height="160"
+              width="960"
+              aria-label="Flash and audio timeline"
+            ></canvas>
+            <div class="row legend">
+              <span>● Flash</span>
+              <span>● Sound</span>
+              <output></output>
+            </div>
+          </div>
+          <div>
+            <div class="row">
+              <strong>Estimated distances</strong>
+              <label>
+                Air temperature{" "}
+                <input id="temp" type="number" min="-50" max="60" value="20" />{" "}
+                °C
+              </label>
+            </div>
+            <p class="hint">
+              Select a burst to review its timing. Overlapping fireworks and
+              echoes can cause incorrect matches.
+            </p>
+            <div id="list"></div>
+            <button id="add" class="outline">
+              + Add a burst
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <svg viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+      </svg>
+      Processed on your device. Your video stays private.
+    </footer>
+    <dialog>
+      <button id="close" aria-label="Close">
+        ×
+      </button>
+      <small>How it works</small>
+      <h2>Light arrives first.</h2>
+      <p>
+        We look for sudden bright spots in the video and sharp rises in the
+        audio. Each flash is paired with an available boom within the next 10
+        seconds, in time order.
+      </p>
+      <p>
+        At 20 °C, sound travels about 343 metres per second. A 2 second delay
+        puts the explosion roughly 686 metres from the camera, including its
+        height.
+      </p>
+      <p>
+        Use an original, normal-speed clip with clear, separated bursts. Music,
+        edits, echoes and overlapping bursts can throw off the timing. Review or
+        adjust each pair in the results.
+      </p>
+    </dialog>
+    <script>
+      import "../app";
+    </script>
+  </body>
+</html>

@@ -5,7 +5,7 @@ import {
   AudioBufferSink,
   CanvasSink,
 } from "mediabunny";
-import { flashScore, onsets, pairEvents } from "./signal";
+import { flashScore, onsets, pairEvents, accumulateEnergy } from "./signal";
 
 export async function analyze(
   file: Blob,
@@ -39,12 +39,14 @@ export async function analyze(
     for await (const { buffer, timestamp } of new AudioBufferSink(
       audio,
     ).buffers()) {
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) {
-        const index = Math.floor((timestamp + i / buffer.sampleRate) * 100);
-        if (index >= 0 && index < levels.length)
-          levels[index] += (data[i] ** 2 * 100) / buffer.sampleRate;
-      }
+      accumulateEnergy(
+        levels,
+        timestamp,
+        buffer.sampleRate,
+        Array.from({ length: buffer.numberOfChannels }, (_, index) =>
+          buffer.getChannelData(index),
+        ),
+      );
       update((0.25 * timestamp) / duration);
     }
     for (let i = 0; i < levels.length; i++) levels[i] = Math.sqrt(levels[i]);
@@ -83,6 +85,40 @@ export async function analyze(
         ...positions.get(pair.flash),
       })),
     };
+  } finally {
+    signal.removeEventListener("abort", dispose);
+    dispose();
+  }
+}
+
+// A browser may expose only the audio track even when software decoding worked.
+export async function stillFrame(
+  blob: Blob,
+  time: number,
+  signal: AbortSignal,
+) {
+  const input = new Input({
+    source: new BlobSource(blob),
+    formats: ALL_FORMATS,
+  });
+  const dispose = () => input.dispose();
+  signal.throwIfAborted();
+  signal.addEventListener("abort", dispose);
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) return;
+    const sink = new CanvasSink(track, {
+      width: 640,
+      height: 480,
+      fit: "contain",
+    });
+    const frame = await sink.getCanvas(time);
+    if (!frame) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 480;
+    canvas.getContext("2d")!.drawImage(frame.canvas, 0, 0);
+    return canvas.toDataURL("image/jpeg");
   } finally {
     signal.removeEventListener("abort", dispose);
     dispose();

@@ -4,7 +4,7 @@ A private, browser-based estimator for the line-of-sight distance from a camera 
 
 ## Development
 
-Use Node 22.12+ or 24+, pnpm 10 and Bun. Run `pnpm install --frozen-lockfile`, `pnpm dev`, `pnpm check`, `bun test` and `pnpm build`. For Cloudflare Pages use the Astro preset, build command `pnpm build`, output directory `dist` and HTTPS. No backend, account keys or video uploads are needed.
+Use Node 24, pnpm 10 and Bun. Run `pnpm install --frozen-lockfile`, `pnpm dev`, `pnpm check`, `bun test` and `pnpm build`. For Cloudflare Pages use the Astro preset, build command `pnpm build`, output directory `dist` and HTTPS. No backend, account keys or video uploads are needed.
 
 ## Measurement limits
 
