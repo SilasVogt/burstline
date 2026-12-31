@@ -42,7 +42,7 @@ let snapshot: AbortController | undefined;
 let playhead = 0;
 function seek(t: number) {
   playhead = t;
-  if (!video.error && video.readyState > 0) video.currentTime = t;
+  if (!video.error) video.currentTime = t;
   draw();
 }
 function reset() {
