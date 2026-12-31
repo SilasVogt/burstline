@@ -11,6 +11,19 @@ export const metres = (pair: Pair, temp: number) =>
     : Math.round((pair.boom - pair.flash) * (331.3 + 0.606 * temp));
 
 export function pairEvents(flashes: number[], sounds: number[]) {
+  // Once every flash has its own boom before the next flash, later sounds
+  // cannot improve the alignment. They may be echoes of the final burst.
+  if (
+    flashes.length <= sounds.length &&
+    flashes.every((flash, i) => {
+      const delay = sounds[i] - flash;
+      return (
+        delay > 0.025 && delay <= 10 && sounds[i] < (flashes[i + 1] ?? Infinity)
+      );
+    })
+  )
+    return flashes.map((flash, i) => ({ flash, boom: sounds[i] }));
+
   // Score monotone one-to-one alignments. Either stream can skip an event.
   // Nearby flashes with similar delays provide evidence for a shared launch site.
   const options = flashes.map((f) =>
