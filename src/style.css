@@ -493,3 +493,6 @@ i span {
     height: min(16vw, 238px);
   }
 }
+video {
+  object-fit: contain;
+}

@@ -39,7 +39,15 @@ function screen(name: string) {
 const still = el<HTMLImageElement>("still");
 let showFrame = () => {};
 let snapshot: AbortController | undefined;
+let playhead = 0;
+function seek(t: number) {
+  playhead = t;
+  if (!video.error && video.readyState > 0) video.currentTime = t;
+  draw();
+}
 function reset() {
+  playhead = 0;
+  video.hidden = false;
   snapshot?.abort();
   showFrame = () => {};
   still.hidden = true;
@@ -62,6 +70,7 @@ document
   .querySelectorAll<HTMLButtonElement>(".reset")
   .forEach((button) => (button.onclick = reset));
 async function start(upload?: File) {
+  if (controller) reset();
   controller = new AbortController();
   const signal = controller.signal;
   screen("busy");
@@ -93,8 +102,7 @@ async function start(upload?: File) {
       snapshot?.abort();
       still.hidden = true;
       const pair = pairs[selected];
-      if (!pair || video.videoWidth || signal.aborted || el("fallback").hidden)
-        return;
+      if (!pair || signal.aborted || el("fallback").hidden) return;
       const token = (snapshot = new AbortController()).signal;
       try {
         const src = await stillFrame(
@@ -113,7 +121,8 @@ async function start(upload?: File) {
       }
     };
     const fallback = () => {
-      if (!video.videoWidth && !signal.aborted) {
+      if ((!video.videoWidth || video.error) && !signal.aborted) {
+        video.hidden = !!video.error;
         el("fallback").hidden = false;
         el("fallback").textContent =
           "Video playback unavailable. Select a burst to see a still frame.";
@@ -164,46 +173,58 @@ function draw() {
   });
   ctx.globalAlpha = 1;
   ctx.fillStyle = "white";
-  ctx.fillRect((video.currentTime / duration) * w, 0, 2, 160);
+  ctx.fillRect((playhead / duration) * w, 0, 2, 160);
   document.querySelector("output")!.textContent =
-    video.currentTime.toFixed(2) + " / " + duration.toFixed(2) + " s";
+    playhead.toFixed(2) + " / " + duration.toFixed(2) + " s";
 }
 function marker() {
   const tag = el("marker");
-  const burst = pairs
-    .filter(
-      (p) =>
-        p.x !== undefined &&
-        p.flash <= video.currentTime + 0.01 &&
-        video.currentTime - p.flash < 0.95,
-    )
-    .at(-1);
+  const burst = !still.hidden
+    ? pairs[selected]
+    : pairs
+        .filter(
+          (p) =>
+            p.x !== undefined &&
+            p.flash <= playhead + 0.01 &&
+            playhead - p.flash < 0.95,
+        )
+        .at(-1);
   tag.hidden = true;
-  if (!burst || !video.videoWidth || !temp.value || !temp.validity.valid)
+  const target = still.hidden ? video : still;
+  const width = still.hidden ? video.videoWidth : still.naturalWidth;
+  const height = still.hidden ? video.videoHeight : still.naturalHeight;
+  if (
+    !burst ||
+    burst.x === undefined ||
+    !width ||
+    target.hidden ||
+    !temp.value ||
+    !temp.validity.valid
+  )
     return;
   const scale = Math.min(
-    video.clientWidth / video.videoWidth,
-    video.clientHeight / video.videoHeight,
+    target.clientWidth / width,
+    target.clientHeight / height,
   );
-  const x =
-    video.clientWidth / 2 + ((burst.x ?? 0.5) - 0.5) * scale * video.videoWidth;
-  const y =
-    video.clientHeight / 2 +
-    ((burst.y ?? 0.5) - 0.5) * scale * video.videoHeight;
-  tag.style.left = Math.max(42, Math.min(x, video.clientWidth - 42)) + "px";
+  const x = target.clientWidth / 2 + (burst.x - 0.5) * scale * width;
+  const y = target.clientHeight / 2 + ((burst.y ?? 0.5) - 0.5) * scale * height;
+  tag.style.left = Math.max(42, Math.min(x, target.clientWidth - 42)) + "px";
   tag.style.top =
-    Math.max(18, Math.min(y - 32, video.clientHeight - 20)) + "px";
+    Math.max(18, Math.min(y - 32, target.clientHeight - 20)) + "px";
   tag.textContent = metres(burst, temp.valueAsNumber) + " m";
   tag.hidden = false;
 }
+still.onload = marker;
 video.ontimeupdate = () => {
+  if (!video.error && video.readyState && Number.isFinite(video.currentTime))
+    playhead = video.currentTime;
   draw();
   marker();
 };
 
 window.onresize = marker;
 canvas.onclick = (e) => {
-  video.currentTime = (e.offsetX / canvas.clientWidth) * duration;
+  seek((e.offsetX / canvas.clientWidth) * duration);
 };
 function render() {
   showFrame();
@@ -222,7 +243,7 @@ function render() {
       '</span><span class="delay"></span><strong></strong></button>';
     article.querySelector("button")!.onclick = () => {
       selected = index;
-      video.currentTime = Math.min(duration, pair.flash + 0.15);
+      seek(Math.min(duration, pair.flash + 0.15));
       render();
     };
     if (active) {
@@ -250,7 +271,7 @@ function render() {
               delete pair.y;
               showFrame();
             }
-            video.currentTime = t;
+            seek(t);
             measure();
             draw();
           } else field.value = String(pair[key]);
@@ -287,7 +308,7 @@ function measure() {
 }
 temp.oninput = measure;
 el("add").onclick = () => {
-  const flash = Math.min(video.currentTime, Math.max(0, duration - 0.1));
+  const flash = Math.min(playhead, Math.max(0, duration - 0.1));
   selected = pairs.push({ flash, boom: Math.min(duration, flash + 1) }) - 1;
   render();
   el("list").scrollTop = el("list").scrollHeight;

@@ -12,12 +12,12 @@ export async function analyze(
   update: (value: number) => void,
   signal: AbortSignal,
 ) {
+  signal.throwIfAborted();
   const input = new Input({
     source: new BlobSource(file),
     formats: ALL_FORMATS,
   });
   const dispose = () => input.dispose();
-  signal.throwIfAborted();
   signal.addEventListener("abort", dispose);
   try {
     const video = await input.getPrimaryVideoTrack();
@@ -97,26 +97,26 @@ export async function stillFrame(
   time: number,
   signal: AbortSignal,
 ) {
+  signal.throwIfAborted();
   const input = new Input({
     source: new BlobSource(blob),
     formats: ALL_FORMATS,
   });
   const dispose = () => input.dispose();
-  signal.throwIfAborted();
   signal.addEventListener("abort", dispose);
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) return;
     const sink = new CanvasSink(track, {
-      width: 640,
-      height: 480,
-      fit: "contain",
+      ...((await track.getDisplayWidth()) >= (await track.getDisplayHeight())
+        ? { width: 640 }
+        : { height: 640 }),
     });
     const frame = await sink.getCanvas(time);
     if (!frame) return;
     const canvas = document.createElement("canvas");
-    canvas.width = 640;
-    canvas.height = 480;
+    canvas.width = frame.canvas.width;
+    canvas.height = frame.canvas.height;
     canvas.getContext("2d")!.drawImage(frame.canvas, 0, 0);
     return canvas.toDataURL("image/jpeg");
   } finally {
