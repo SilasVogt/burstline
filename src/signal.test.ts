@@ -68,3 +68,7 @@ test("codec pre-echo does not advance an onset", () => {
   levels[21] = 0.1;
   expect(onsets(levels)).toEqual([0.21]);
 });
+test("clean alternating bursts take priority over repeated shifted delays", () => {
+  const pairs = pairEvents([1, 4.1, 6.9], [1.6, 5, 8.1]);
+  expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
+});
