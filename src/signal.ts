@@ -11,24 +11,14 @@ export const metres = (pair: Pair, temp: number) =>
     : Math.round((pair.boom - pair.flash) * (331.3 + 0.606 * temp));
 
 export function pairEvents(flashes: number[], sounds: number[]) {
-  // A complete alternating sequence needs no inference about shared launch sites.
-  if (
-    flashes.length === sounds.length &&
-    flashes.every((flash, i) => {
-      const delay = sounds[i] - flash;
-      return (
-        delay > 0.025 && delay <= 10 && sounds[i] < (flashes[i + 1] ?? Infinity)
-      );
-    })
-  ) {
-    return flashes.map((flash, i) => ({ flash, boom: sounds[i] }));
-  }
-
   // Score monotone one-to-one alignments. Either stream can skip an event.
   // Nearby flashes with similar delays provide evidence for a shared launch site.
   const options = flashes.map((f) =>
     sounds.filter((t) => t > f + 0.025 && t <= f + 10).map((t) => t - f),
   );
+  // One match outweighs all possible similarity bonuses across the clip.
+  const maxBonus = 3;
+  const matchWeight = maxBonus * Math.min(flashes.length, sounds.length) + 1;
   const width = sounds.length + 1;
   const steps = new Uint8Array((flashes.length + 1) * width);
   let prev = new Int32Array(width);
@@ -47,7 +37,7 @@ export function pairEvents(flashes: number[], sounds: number[]) {
       const support =
         nearby.filter((set) => set.some((d) => Math.abs(d - delay) < 0.16))
           .length - 1;
-      const score = prev[j - 1] + 10 + Math.min(support, 3) * 7;
+      const score = prev[j - 1] + matchWeight + Math.min(support, maxBonus);
       if (score > row[j]) {
         row[j] = score;
         steps[index] = 2;
