@@ -15,7 +15,7 @@ export const metres = (pair: Pair, temp: number) =>
 // Require close agreement (within about two 30 fps frames) before overriding
 // an otherwise valid chronological alignment.
 function sharedDelayPairs(flashes: number[], sounds: number[], end: number) {
-  let best: Pair[] = [];
+  let best: { flash: number; boom: number }[] = [];
   // If a boom is missing, the first sound may belong to a later flash.
   // Try shorter delays first so periodic bursts do not shift by a full cycle.
   const delays = sounds.map((sound) => sound - flashes[0]);
@@ -27,7 +27,7 @@ function sharedDelayPairs(flashes: number[], sounds: number[], end: number) {
   }
   for (const delay of delays) {
     if (delay > 10) break;
-    const pairs: Pair[] = [];
+    const pairs: typeof best = [];
     let j = 0;
     let gap = false;
     for (const flash of flashes) {
@@ -83,15 +83,17 @@ export function pairEvents(
       sounds.length > flashes.length
         ? Math.max(3, shared.length - 1)
         : shared.length;
-    const supported =
-      !shared.length ||
-      delays.some(
-        (delay) =>
-          delays.filter(
-            (other) => Math.round(Math.abs(other - delay) * 1000) < 100,
-          ).length >= required,
-      );
-    if (supported)
+    const supported = (delay: number) =>
+      delays.filter((other) => Math.round(Math.abs(other - delay) * 1000) < 100)
+        .length >= required;
+    // An extra noise can arrive just before the last boom. Prefer a complete
+    // shared sequence if the earlier alternating matches confirm its delay.
+    if (
+      shared.length === flashes.length &&
+      supported(shared[0].boom - shared[0].flash)
+    )
+      return shared;
+    if (!shared.length || delays.some(supported))
       return prefix.map((flash, i) => ({ flash, boom: sounds[i] }));
   }
   if (shared.length) return shared;

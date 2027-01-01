@@ -10,18 +10,20 @@ import { audioTrack } from "./audio-track";
 
 export type Scan = Awaited<ReturnType<typeof scan>>;
 
-// Decode short clips directly for sample-accurate sound timings. On larger
-// recordings and browsers without container decoding, use a streaming tap.
+// Prefer decoded samples. Try an audio-only view for large recordings and
+// browsers that can decode AAC but cannot read it from a video container.
 async function offline(blob: Blob, seconds: number, signal: AbortSignal) {
   try {
-    const bytes =
-      blob.size > 64 * 1024 * 1024 || seconds > 120
-        ? await audioTrack(blob, signal)
-        : await blob.arrayBuffer();
+    const decoder = new OfflineAudioContext(1, 1, 16000);
+    async function decode(bytes: ArrayBuffer) {
+      signal.throwIfAborted();
+      return decoder.decodeAudioData(bytes);
+    }
+    let audio: AudioBuffer | undefined;
+    if (blob.size <= 64 * 1024 * 1024 && seconds <= 120)
+      audio = await decode(await blob.arrayBuffer()).catch(() => undefined);
+    if (!audio) audio = await decode(await audioTrack(blob, signal));
     signal.throwIfAborted();
-    const audio = await new OfflineAudioContext(1, 1, 12000).decodeAudioData(
-      bytes,
-    );
     if (Math.abs(seconds - audio.duration) > 0.15) return;
     const power = new Float32Array(Math.ceil(seconds * 100));
     accumulateEnergy(
@@ -43,7 +45,7 @@ export async function scan(
   blob: Blob,
   signal: AbortSignal,
   progress: (value: number) => void,
-  requestPlay: () => void,
+  requestPlay: (retry: () => void) => void,
 ) {
   const duration = video.duration;
   if (!Number.isFinite(duration) || duration <= 0 || duration > 600)
@@ -118,7 +120,7 @@ export async function scan(
       const watchdog = window.setInterval(() => {
         if (needsTap) return;
         // WebKit can expose frame callbacks without ever dispatching one.
-        if (frames && video.currentTime - lastTime > 0.12) {
+        if (frames && video.currentTime - Math.max(0, lastTime) > 0.12) {
           video.cancelVideoFrameCallback(callback);
           frames = false;
           next(0);
@@ -171,7 +173,9 @@ export async function scan(
       video.addEventListener(
         "pause",
         () => {
-          if (!video.ended && !signal.aborted)
+          // Some media engines dispatch pause before ended at the last frame.
+          if (video.ended || duration - video.currentTime < 0.05) finish();
+          else if (!signal.aborted)
             finish(
               Error(
                 "Playback paused. Keep this tab open during analysis and try again.",
@@ -182,15 +186,38 @@ export async function scan(
       );
       next(0);
       if (cleanup.signal.aborted) return;
-      video.play().catch((e) => {
-        // Safari may require a fresh gesture after asynchronous audio decoding.
-        if (e.name === "NotAllowedError" && !cleanup.signal.aborted) {
-          needsTap = true;
-          requestPlay();
-        } else {
-          finish(Error("Playback failed. Try an H.264 video with AAC sound."));
-        }
-      });
+      function retry() {
+        if (cleanup.signal.aborted) return;
+        // Resume both APIs in the tap handler, before awaiting either promise.
+        needsTap = false;
+        lastProgress = performance.now();
+        if (!decoded) void audio.resume().catch(() => {});
+        video
+          .play()
+          .catch(() =>
+            finish(
+              Error(
+                "Playback was blocked. Turn off Low Power Mode or try another clip.",
+              ),
+            ),
+          );
+      }
+      if (!decoded && audio.state !== "running") {
+        needsTap = true;
+        requestPlay(retry);
+      } else {
+        video.play().catch((e) => {
+          // Safari may require a fresh gesture after asynchronous audio decoding.
+          if (e.name === "NotAllowedError" && !cleanup.signal.aborted) {
+            needsTap = true;
+            requestPlay(retry);
+          } else {
+            finish(
+              Error("Playback failed. Try an H.264 video with AAC sound."),
+            );
+          }
+        });
+      }
     });
     signal.throwIfAborted();
     const energy = decoded ?? power;

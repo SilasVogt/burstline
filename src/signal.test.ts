@@ -164,3 +164,8 @@ test("a lossless trim does not turn a preroll flash into a visible burst", () =>
   expect(isFlash(-0.3, 100, 0)).toBe(false);
   expect(isFlash(0, 100, 0)).toBe(true);
 });
+test("a stray noise before the last boom does not override a consistent delay", () => {
+  const rows = align([1, 4.2, 7.9, 11], [2.4, 5.6, 9.3, 11.5, 12.4], 16);
+  expect(rows.map((p) => metres(p, 20))).toEqual([481, 481, 481, 481]);
+  expect(rows[3].uncertain).toBe(true);
+});

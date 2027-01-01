@@ -125,7 +125,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [blocked, setBlocked] = useState(false);
+  const [retryPlayback, setRetryPlayback] = useState<(() => void) | null>(null);
   const [progress, setProgress] = useState(0);
   const [data, setData] = useState<Scan | null>(null);
   const [pairs, setPairs] = useState<Pair[]>([]);
@@ -142,6 +142,7 @@ export function App() {
   const [invalid, setInvalid] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const soundField = useRef<HTMLInputElement>(null);
   const graph = useRef<HTMLCanvasElement>(null);
   const info = useRef<HTMLDialogElement>(null);
   const settings = useRef<HTMLDialogElement>(null);
@@ -191,7 +192,7 @@ export function App() {
     setMode("pick");
     setError("");
     setLoading(false);
-    setBlocked(false);
+    setRetryPlayback(null);
     setReady(false);
     setData(null);
     setPairs([]);
@@ -214,7 +215,11 @@ export function App() {
       const response = await fetch(sample, { signal: token.signal });
       if (!response.ok) throw Error();
       const blob = await response.blob();
-      if (!token.signal.aborted) choose(blob, "Fireworks · Sample clip");
+      if (!token.signal.aborted)
+        choose(
+          blob.slice(0, blob.size, "video/mp4"),
+          "Fireworks · Sample clip",
+        );
     } catch {
       if (!token.signal.aborted) {
         setLoading(false);
@@ -246,8 +251,8 @@ export function App() {
         (n) => {
           if (!token.signal.aborted) setProgress(Math.min(0.999, n));
         },
-        () => {
-          if (!token.signal.aborted) setBlocked(true);
+        (play) => {
+          if (!token.signal.aborted) setRetryPlayback(() => play);
         },
       );
       if (token.signal.aborted) return;
@@ -289,6 +294,7 @@ export function App() {
       !Number.isFinite(flash) ||
       flash < 0 ||
       flash >= data.duration ||
+      soundField.current?.validity.badInput ||
       (boom !== undefined &&
         (!Number.isFinite(boom) || boom <= flash || boom > data.duration))
     ) {
@@ -374,12 +380,13 @@ export function App() {
       <div
         key={size}
         style={{
-          left: Math.max(45, Math.min(v.clientWidth - 45, x)),
+          left: Math.max(55, Math.min(v.clientWidth - 55, x)),
           top: Math.max(20, y - 29),
         }}
         className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white px-3 py-1 text-sm font-bold text-slate-950 shadow-lg"
       >
         {distance(visible)}
+        {visible.uncertain ? " ?" : ""}
       </div>
     );
   }
@@ -631,21 +638,12 @@ export function App() {
                           style={{ width: progress * 100 + "%" }}
                         />
                       </div>
-                      {blocked ? (
+                      {retryPlayback ? (
                         <button
                           className={action + " mt-3 w-full"}
                           onClick={() => {
-                            const token = abort.current;
-                            void video.current
-                              ?.play()
-                              .then(() => setBlocked(false))
-                              .catch(() => {
-                                if (token?.signal.aborted) return;
-                                reset();
-                                setError(
-                                  "Playback was blocked. Turn off Low Power Mode or try another clip.",
-                                );
-                              });
+                            setRetryPlayback(null);
+                            retryPlayback();
                           }}
                         >
                           Tap to start playback
@@ -779,6 +777,7 @@ export function App() {
                                       >
                                         {label} (s)
                                         <input
+                                          ref={j ? soundField : undefined}
                                           type="number"
                                           step="any"
                                           inputMode="decimal"
