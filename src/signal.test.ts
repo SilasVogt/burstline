@@ -91,3 +91,26 @@ test("a leading sound alone does not shift valid matches", () => {
   const pairs = pairEvents([1, 4.1, 6.9], [0.5, 1.6, 5, 8.1]);
   expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
 });
+test.each([true, false])(
+  "recording mid-show with final boom present: %s",
+  (complete) => {
+    const sounds = [1.4, 4.4, 7.4, 10.6];
+    if (complete) sounds.push(13.4);
+    const rows = align([1, 4, 7.2, 10], sounds);
+    expect(rows.map((row) => metres(row, 20))).toEqual([
+      1168,
+      1168,
+      1168,
+      complete ? 1168 : undefined,
+    ]);
+    expect(
+      rows
+        .filter((row) => row.boom !== undefined)
+        .every((row) => row.uncertain),
+    ).toBe(true);
+  },
+);
+test("a long recorded tail rules out a delay that would need a clipped boom", () => {
+  const rows = align([1, 4, 7.2, 10], [1.4, 4.4, 7.4, 10.6], 16);
+  expect(rows.map((row) => row.boom)).toEqual([1.4, 4.4, 7.4, 10.6]);
+});

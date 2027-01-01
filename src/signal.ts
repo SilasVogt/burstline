@@ -10,12 +10,51 @@ export const metres = (pair: Pair, temp: number) =>
     ? undefined
     : Math.round((pair.boom - pair.flash) * (331.3 + 0.606 * temp));
 
-export function pairEvents(flashes: number[], sounds: number[]) {
+// A recording can start with booms from earlier bursts and finish before
+// the last booms arrive. Look for a common delay across the visible sequence.
+// Require close agreement (within about two 30 fps frames) before overriding
+// an otherwise valid chronological alignment.
+function sharedDelayPairs(flashes: number[], sounds: number[], end: number) {
+  let best: Pair[] = [];
+  for (const start of sounds) {
+    const delay = start - flashes[0];
+    if (delay > 10) break;
+    const pairs: Pair[] = [];
+    let j = 0;
+    for (const flash of flashes) {
+      const expected = flash + delay;
+      while (j < sounds.length && sounds[j] < expected - 0.07) j++;
+      const boom = sounds[j];
+      if (
+        boom === undefined ||
+        boom > expected + 0.07 ||
+        boom - flash <= 0.025 ||
+        boom - flash > 10
+      )
+        break;
+      pairs.push({ flash, boom });
+      j++;
+    }
+    if (pairs.length < 3 || pairs.length <= best.length) continue;
+    if (pairs.length === flashes.length) return pairs;
+    if (flashes[pairs.length] + delay > end) best = pairs;
+  }
+  return best;
+}
+
+export function pairEvents(
+  flashes: number[],
+  sounds: number[],
+  end = sounds.at(-1) ?? 0,
+) {
   if (!flashes.length) return [];
   // With ordered flashes, a sound too early for the first cannot match any.
   const first = sounds.findIndex((time) => time - flashes[0] > 0.025);
   if (first < 0) return [];
   if (first > 0) sounds = sounds.slice(first);
+
+  const shared = sharedDelayPairs(flashes, sounds, end);
+  if (shared.length) return shared;
 
   // Once every flash has its own boom before the next flash, later sounds
   // cannot improve the alignment. They may be echoes of the final burst.
@@ -79,9 +118,9 @@ export function pairEvents(flashes: number[], sounds: number[]) {
   return matches.reverse();
 }
 
-export function align(flashes: number[], sounds: number[]) {
+export function align(flashes: number[], sounds: number[], end?: number) {
   const matches = new Map(
-    pairEvents(flashes, sounds).map((pair) => [pair.flash, pair.boom]),
+    pairEvents(flashes, sounds, end).map((pair) => [pair.flash, pair.boom]),
   );
   return flashes.map((flash) => {
     const boom = matches.get(flash);

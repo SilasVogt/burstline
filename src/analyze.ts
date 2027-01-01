@@ -80,7 +80,7 @@ export async function analyze(
     return {
       duration,
       levels,
-      pairs: align(flashes, onsets(levels)).map((pair) => ({
+      pairs: align(flashes, onsets(levels), duration).map((pair) => ({
         ...pair,
         ...positions.get(pair.flash),
       })),
