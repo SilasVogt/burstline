@@ -192,22 +192,112 @@ export function pairEvents(
   sounds: number[],
   end = sounds.at(-1) ?? 0,
 ) {
-  if (!flashes.length) return [];
-  // With ordered flashes, a sound too early for the first cannot match any.
-  const first = sounds.findIndex((time) => time - flashes[0] > 0.025);
-  if (first < 0) return [];
-  if (first > 0) sounds = sounds.slice(first);
+  // No boom can cross a gap longer than the matching window. Give each
+  // group its own timing evidence, but only the recording can cut it short.
+  const result: Pair[] = [];
+  let first = 0,
+    sound = 0;
+  for (let i = 0; i < flashes.length; i++) {
+    if (i + 1 < flashes.length && flashes[i + 1] - flashes[i] <= 10) continue;
+    while (sound < sounds.length && sounds[sound] - flashes[first] <= 0.025)
+      sound++;
+    const start = sound;
+    while (sound < sounds.length && sounds[sound] - flashes[i] <= 10) sound++;
+    if (sound > start) {
+      result.push(
+        ...pairGroup(
+          flashes.slice(first, i + 1),
+          sounds.slice(start, sound),
+          end,
+        ),
+      );
+    }
+    first = i + 1;
+  }
+  return result;
+}
 
+// Allow 150 ms of spread in either direction, plus half an audio bin
+// because the candidate centres are spaced 10 ms apart.
+const tolerance = 0.155 + 1e-9;
+
+function barrageDelay(flashes: number[], sounds: number[], end: number) {
+  let best = 0,
+    firstFit = 0,
+    lastFit = 0;
+  let fewest = Infinity,
+    most = 0,
+    leastError = Infinity;
+  // For a fixed delay the viable intervals are ordered. Taking the first
+  // available boom maximizes the number of one-to-one pairs in linear time.
+  for (let tick = 3; tick <= 1000; tick++) {
+    const delay = tick / 100;
+    let j = 0,
+      count = 0,
+      clipped = 0,
+      error = 0;
+    for (const flash of flashes) {
+      const expected = flash + delay;
+      while (
+        j < sounds.length &&
+        (sounds[j] - flash <= 0.025 || sounds[j] < expected - tolerance)
+      )
+        j++;
+      if (
+        j < sounds.length &&
+        sounds[j] - flash <= 10 &&
+        sounds[j] <= expected + tolerance
+      ) {
+        count++;
+        error += Math.round(Math.abs(sounds[j++] - expected) * 1000);
+      } else if (expected - tolerance > end) {
+        // A missing boom is explained by clipping only if its entire
+        // plausible arrival interval falls outside the recording.
+        clipped++;
+      }
+    }
+    // Both unexplained sounds and missing booms count. On a tie prefer
+    // more actual observations, then a tighter fit, then a shorter delay.
+    const missed = flashes.length - clipped + sounds.length - 2 * count;
+    if (missed < fewest || (missed === fewest && count > most)) {
+      fewest = missed;
+      most = count;
+      firstFit = delay;
+      leastError = Infinity;
+    }
+    if (missed !== fewest || count !== most) continue;
+    lastFit = delay;
+    if (error < leastError) {
+      best = delay;
+      leastError = error;
+    }
+  }
+  // Require more than two thirds of the observable events to agree. Two
+  // disjoint bands with equal coverage can indicate a one-burst shift.
+  if (most >= 3 && most > fewest)
+    return { delay: best, ambiguous: lastFit - firstFit > 2 * tolerance };
+}
+
+function alternatingPrefix(flashes: number[], sounds: number[]) {
+  for (let i = 0; i < Math.min(flashes.length, sounds.length); i++) {
+    const delay = sounds[i] - flashes[i];
+    if (
+      delay <= 0.025 ||
+      delay > 10 ||
+      sounds[i] >= (flashes[i + 1] ?? Infinity)
+    )
+      return false;
+  }
+  return true;
+}
+
+function isolatedPairs(flashes: number[], sounds: number[], end: number) {
   const shared = sharedDelayPairs(flashes, sounds, end);
   // At a steady cadence even a one-burst shift can look like a shared delay.
   // Compare the alternating prefix too: the clip may end before the last boom.
-  const prefix = flashes.slice(0, sounds.length);
-  const delays = prefix.map((flash, i) => sounds[i] - flash);
-  const alternating = delays.every(
-    (delay, i) =>
-      delay > 0.025 && delay <= 10 && sounds[i] < (flashes[i + 1] ?? Infinity),
-  );
-  if (alternating) {
+  if (alternatingPrefix(flashes, sounds)) {
+    const prefix = flashes.slice(0, sounds.length);
+    const delays = prefix.map((flash, i) => sounds[i] - flash);
     // When the longer alignment uses an extra sound, allow one outlier
     // in the shorter delays: that final sound may be an echo.
     const required =
@@ -228,7 +318,15 @@ export function pairEvents(
       return prefix.map((flash, i) => ({ flash, boom: sounds[i] }));
   }
   if (shared.length) return shared;
+}
 
+function pairGroup(flashes: number[], sounds: number[], end: number) {
+  // If every boom precedes the next flash, keep the stricter clipping
+  // and echo checks even in a long sequence with a regular cadence.
+  if (flashes.length === sounds.length && alternatingPrefix(flashes, sounds)) {
+    const isolated = isolatedPairs(flashes, sounds, end);
+    if (isolated) return isolated;
+  }
   // Score monotone one-to-one alignments. Either stream can skip an event.
   // Nearby flashes with similar delays provide evidence for a shared launch site.
   // The admissible ten-second window moves only forwards. Keep its
@@ -241,24 +339,28 @@ export function pairEvents(
     const delays = sounds.slice(start, stop).map((t) => t - flash);
     return { start, delays, steps: new Uint8Array(delays.length) };
   });
-  // For isolated bursts, one match outweighs all similarity bonuses. In a
-  // barrage, filling every row can shift the entire show several seconds.
-  // Penalize matches that cross many other flashes and possible booms.
-  const maxBonus = 3;
   const crowded = windows.some(({ delays }) => delays.length >= 8);
-  const matchWeight = crowded
-    ? 6
-    : maxBonus * Math.min(flashes.length, sounds.length) + 1;
-  let before = 0;
-  const flashesBefore = sounds.map((t) => {
-    while (before < flashes.length && flashes[before] < t) before++;
-    return before;
-  });
-  let prev = new Int32Array(1),
+  // A long sequence can have strong timing evidence even at a slower cadence.
+  const target =
+    crowded || flashes.length >= 8
+      ? barrageDelay(flashes, sounds, end)
+      : undefined;
+  if (!crowded && !target) {
+    const isolated = isolatedPairs(flashes, sounds, end);
+    if (isolated) return isolated;
+  }
+  // First preserve the most pairs near a well-supported delay, then the
+  // most matches overall. Each priority outweighs all lower-level bonuses.
+  // A long delay costs nothing just because other events came between.
+  const limit = Math.min(flashes.length, sounds.length);
+  const maxBonus = target === undefined ? 3 : Math.round(tolerance * 1000);
+  const matchWeight = maxBonus * limit + 1;
+  const targetWeight = (matchWeight + maxBonus) * limit + 1;
+  let prev = new Float64Array(1),
     offset = 0;
   for (let i = 0; i < windows.length; i++) {
     const { start, delays, steps } = windows[i];
-    const row = new Int32Array(delays.length + 1);
+    const row = new Float64Array(delays.length + 1);
     // Beyond the preceding window, skipping sounds carries its last score.
     const above = (j: number) => prev[Math.min(j - offset, prev.length - 1)];
     row[0] = above(start);
@@ -282,10 +384,14 @@ export function pairEvents(
         cursors[n] = c;
         if (c < set.length && Math.abs(set[c] - delay) < 0.16) support++;
       }
-      const overlap = flashesBefore[j] - i - 1 + k;
-      const penalty = crowded ? Math.max(0, overlap - 2) : 0;
-      const score =
-        above(j) + matchWeight + Math.min(support - 1, maxBonus) - penalty;
+      let bonus = Math.min(support - 1, 3);
+      if (target && Math.abs(delay - target.delay) <= tolerance) {
+        bonus =
+          targetWeight +
+          maxBonus -
+          Math.round(Math.abs(delay - target.delay) * 1000);
+      }
+      const score = above(j) + matchWeight + bonus;
       if (score > row[k + 1]) {
         row[k + 1] = score;
         steps[k] = 2;
@@ -300,8 +406,20 @@ export function pairEvents(
     const { steps, start } = windows[i];
     j = Math.min(j, start + steps.length - 1);
     while (j >= start && steps[j - start] === 1) j--;
-    if (j >= start && steps[j - start] === 2)
-      matches.push({ flash: flashes[i], boom: sounds[j--] });
+    if (j >= start && steps[j - start] === 2) {
+      const pair: Pair = { flash: flashes[i], boom: sounds[j] };
+      // An unused onset before the next match could be the actual boom.
+      const competing =
+        sounds[j + 1] < (matches.at(-1)?.boom ?? Infinity) &&
+        sounds[j + 1] - flashes[i] <= 10;
+      const weak = target
+        ? target.ambiguous ||
+          Math.abs(sounds[j] - flashes[i] - target.delay) > tolerance
+        : crowded;
+      if (weak || competing) pair.uncertain = true;
+      matches.push(pair);
+      j--;
+    }
   }
   return matches.reverse();
 }
@@ -311,25 +429,25 @@ export function align(flashes: number[], sounds: number[], end?: number) {
   // distinct sources, and a single recorded boom can belong to only one.
   const matches = pairEvents(flashes, sounds, end);
   let next = 0;
-  const booms = flashes.map((flash) =>
-    matches[next]?.flash === flash ? matches[next++].boom : undefined,
+  const pairs = flashes.map((flash) =>
+    matches[next]?.flash === flash ? matches[next++] : undefined,
   );
   let start = 0,
     sound = 0;
   return flashes.map((flash, i) => {
-    const boom = booms[i];
-    let uncertain = false;
+    const boom = pairs[i]?.boom;
+    let uncertain = pairs[i]?.uncertain ?? false;
     if (boom !== undefined) {
       // Both input sequences and the matched booms are chronological.
       while (start < flashes.length && flashes[start] <= boom - 10) start++;
       while (sound < sounds.length && sounds[sound] <= flash) sound++;
-      uncertain = sounds[sound] < boom;
+      uncertain ||= sounds[sound] < boom;
       for (
         let j = start;
         !uncertain && j < flashes.length && flashes[j] < boom;
         j++
       )
-        if (j !== i && (booms[j] ?? Infinity) > flash) uncertain = true;
+        if (j !== i && (pairs[j]?.boom ?? Infinity) > flash) uncertain = true;
     }
     return { flash, boom, uncertain };
   });

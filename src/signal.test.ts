@@ -198,3 +198,96 @@ test("unrelated noise cannot drag a busy show several seconds out of sync", () =
   ).toBe(true);
   expect(result.filter((p) => p.boom !== undefined).length).toBeGreaterThan(21);
 });
+
+test("an isolated earlier burst cannot change a distant barrage", () => {
+  const flashes = [
+    14, 14.3, 14.7, 14.9, 15.4, 15.7, 15.9, 16.3, 16.6, 16.9, 17.3, 17.6,
+  ];
+  const sounds = flashes.map((t) => t + 4);
+  const rows = align([1, ...flashes], [2, ...sounds], 25);
+  expect(rows.map((p) => p.boom)).toEqual([2, ...sounds]);
+});
+
+test("a dense finale cannot shift a clean alternating opening", () => {
+  const flashes = [
+    1, 4.1, 6.9, 9.5, 11.8, 24, 24.8, 25.6, 26.4, 27.2, 28, 28.8, 29.6,
+  ];
+  const sounds = [
+    1.3, 4.7, 7.8, 10.7, 13.3, 26.5, 27.3, 28.1, 28.9, 29.7, 30.5, 31.3, 32.1,
+  ];
+  expect(align(flashes, sounds, 34).map((p) => p.boom)).toEqual(sounds);
+});
+
+test("a repeated cadence cannot override a complete alternating sequence", () => {
+  const flashes = [1, 4.1, 6.9, 9.5, 11.8, 14.9, 17.7, 20.3, 22.6];
+  const sounds = [1.3, 4.7, 7.8, 10.7, 13.3, 15.5, 18.6, 21.5, 24.1];
+  expect(align(flashes, sounds, 28).map((p) => p.boom)).toEqual(sounds);
+});
+
+test("a long pause between groups does not shorten the recorded tail", () => {
+  const flashes = [1, 4, 7.2, 10, 23];
+  const sounds = [1.4, 4.4, 7.4, 10.6, 25];
+  expect(align(flashes, sounds, 26).map((p) => p.boom)).toEqual(sounds);
+});
+
+test("a missing boom in a tight volley is not mistaken for a clipped ending", () => {
+  const flashes = Array.from({ length: 12 }, (_, i) => 1 + i * 0.25);
+  const sounds = flashes.map((t) => t + 0.24);
+  const rows = align(
+    flashes,
+    sounds.filter((_, i) => i !== 3),
+    sounds.at(-1),
+  );
+  expect(rows.map((p) => p.boom)).toEqual(
+    sounds.map((t, i) => (i === 3 ? undefined : t)),
+  );
+});
+
+test("equally supported delays and competing sounds are flagged for review", () => {
+  const flashes = Array.from({ length: 10 }, (_, i) => i + 1);
+  const sounds = flashes.slice(1).map((t) => t + 0.4);
+  const tied = align(flashes, sounds, 16);
+  expect(tied.map((p) => p.boom)).toEqual([undefined, ...sounds]);
+  expect(tied.slice(1).every((p) => p.uncertain)).toBe(true);
+
+  const alternating = flashes.map((t, i) => t + (i % 2 ? 0.34 : 0.14));
+  alternating.splice(3, 0, 4.14);
+  expect(align(flashes, alternating, 12)[3].uncertain).toBe(true);
+});
+
+test("an irregular volley a kilometre away keeps its full spread of delays", () => {
+  const flashes = [1, 1.8, 2.3, 3.1, 4, 4.6, 5.5, 6.2, 7, 8.1];
+  const sounds = [3.9, 4.9, 5.3, 6, 7.2, 7.7, 8.4, 9.3, 9.9, 11.2];
+  expect(align(flashes, sounds, 13).map((p) => p.boom)).toEqual(sounds);
+});
+
+test.each([
+  [1, 2.9, 3.1],
+  [0.5, 1.6, 1.8],
+])(
+  "alternating distances at %s s spacing survive a missed boom and stray sound",
+  (spacing, short, long) => {
+    const flashes = Array.from({ length: 20 }, (_, i) => 1 + spacing * i);
+    const sounds = flashes.map((t, i) => t + (i % 2 ? long : short));
+    expect(align(flashes, sounds).map((p) => p.boom)).toEqual(sounds);
+    const noisy = [1.25, ...sounds.filter((_, i) => i !== 9)];
+    expect(align(flashes, noisy).map((p) => p.boom)).toEqual(
+      sounds.map((t, i) => (i === 9 ? undefined : t)),
+    );
+  },
+);
+
+test.each([false, true])(
+  "distant bursts with one stray sound and one missing boom (irregular: %s)",
+  (irregular) => {
+    const flashes = Array.from({ length: 40 }, (_, i) => {
+      const jitter = irregular ? 0.25 * Math.sin(i * i * 1.13) : 0;
+      return Math.round((1 + i + jitter) * 100) / 100;
+    });
+    const sounds = flashes.map((t) => t + 6.4);
+    const noisy = [3, ...sounds.filter((_, i) => i !== 9)];
+    expect(align(flashes, noisy, 48).map((p) => p.boom)).toEqual(
+      sounds.map((t, i) => (i === 9 ? undefined : t)),
+    );
+  },
+);
