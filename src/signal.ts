@@ -69,28 +69,30 @@ export function pairEvents(
 
   const shared = sharedDelayPairs(flashes, sounds, end);
   // At a steady cadence even a one-burst shift can look like a shared delay.
-  // Prefer the complete sequence if as many of its delays agree to within
-  // three 30 fps frames. Compare whole milliseconds at the boundary.
-  if (flashes.length <= sounds.length) {
-    const delays = flashes.map((flash, i) => sounds[i] - flash);
-    const alternating = delays.every(
-      (delay, i) =>
-        delay > 0.025 &&
-        delay <= 10 &&
-        sounds[i] < (flashes[i + 1] ?? Infinity),
-    );
-    if (alternating) {
-      const supported =
-        !shared.length ||
-        delays.some(
-          (delay) =>
-            delays.filter(
-              (other) => Math.round(Math.abs(other - delay) * 1000) < 100,
-            ).length >= shared.length,
-        );
-      if (supported)
-        return flashes.map((flash, i) => ({ flash, boom: sounds[i] }));
-    }
+  // Compare the alternating prefix too: the clip may end before the last boom.
+  const prefix = flashes.slice(0, sounds.length);
+  const delays = prefix.map((flash, i) => sounds[i] - flash);
+  const alternating = delays.every(
+    (delay, i) =>
+      delay > 0.025 && delay <= 10 && sounds[i] < (flashes[i + 1] ?? Infinity),
+  );
+  if (alternating) {
+    // When the longer alignment uses an extra sound, allow one outlier
+    // in the shorter delays: that final sound may be an echo.
+    const required =
+      sounds.length > flashes.length
+        ? Math.max(3, shared.length - 1)
+        : shared.length;
+    const supported =
+      !shared.length ||
+      delays.some(
+        (delay) =>
+          delays.filter(
+            (other) => Math.round(Math.abs(other - delay) * 1000) < 100,
+          ).length >= required,
+      );
+    if (supported)
+      return prefix.map((flash, i) => ({ flash, boom: sounds[i] }));
   }
   if (shared.length) return shared;
 

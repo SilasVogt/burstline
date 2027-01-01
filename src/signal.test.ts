@@ -152,3 +152,10 @@ test("a missed boom in a steady sequence leaves only that burst unmatched", () =
     }
   }
 });
+test("steady bursts preserve their earlier booms with a clipped ending or a trailing echo", () => {
+  const sounds = [1.5, 4.6, 7.6, 10.6];
+  const clipped = align([1, 4, 7, 10, 13], sounds, 13.5);
+  expect(clipped.map((row) => row.boom)).toEqual([...sounds, undefined]);
+  const echo = align([1, 4, 7, 10], [...sounds, 13.6], 14);
+  expect(echo.map((row) => row.boom)).toEqual(sounds);
+});
