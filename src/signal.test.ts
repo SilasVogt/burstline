@@ -282,6 +282,43 @@ test.each([0.3, -0.1])(
   },
 );
 
+test("a receding volley keeps every other match wherever one boom is missing", () => {
+  const flashes = Array.from({ length: 12 }, (_, i) => 1 + i * 0.5);
+  const sounds = flashes.map((t, i) => t + 0.3 + i * 0.3);
+  const end = sounds.at(-1)! + 1;
+  for (const missing of sounds.keys()) {
+    const rest = sounds.filter((_, i) => i !== missing);
+    const rows = align(flashes, rest, end);
+    expect(rows.map((p) => p.boom)).toEqual(
+      sounds.map((t, i) => (i === missing ? undefined : t)),
+    );
+    expect(rows.every((p) => p.boom === undefined || p.uncertain)).toBe(true);
+  }
+  // Sub-frame variation in detecting the second flash must not shift all 11 booms.
+  flashes[1] += 0.02;
+  expect(align(flashes, sounds.slice(1), end).map((p) => p.boom)).toEqual([
+    undefined,
+    ...sounds.slice(1),
+  ]);
+});
+
+test("a volley with irregular spacing tolerates a missing or extra sound at either end", () => {
+  const flashes = [1, 1.7, 2, 2.8, 3.2, 3.6, 4.4, 4.7, 5.5, 6, 6.7, 7];
+  const sounds = flashes.map((t) => t + 2 - 0.2 * (t - 1));
+  for (const missing of [0, sounds.length - 1]) {
+    const rest = sounds.filter((_, i) => i !== missing);
+    expect(align(flashes, rest, 10).map((p) => p.boom)).toEqual(
+      sounds.map((t, i) => (i === missing ? undefined : t)),
+    );
+  }
+  for (const noisy of [
+    [1.3, ...sounds],
+    [...sounds, 9.5],
+  ]) {
+    expect(align(flashes, noisy, 10).map((p) => p.boom)).toEqual(sounds);
+  }
+});
+
 test.each([
   [1, 2.9, 3.1],
   [0.5, 1.6, 1.8],

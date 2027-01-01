@@ -277,20 +277,39 @@ function barrageDelay(flashes: number[], sounds: number[], end: number) {
       leastError = error;
     }
   }
-  // A sequence can move steadily nearer or farther away. Try the trend
-  // between its endpoints only if it explains every event except at most
-  // one and strictly improves on every fixed delay.
-  const span = flashes.at(-1)! - flashes[0];
-  if (fewest > 1 && span > 0 && Math.abs(flashes.length - sounds.length) <= 1) {
-    const first = sounds[0] - flashes[0];
-    const last = sounds.at(-1)! - flashes.at(-1)!;
-    const slope = (last - first) / span;
-    const fit = coverage(first, slope);
-    if (fit.count >= 3 && fit.count === Math.min(flashes.length, sounds.length))
-      return {
-        at: (t: number) => first + (t - flashes[0]) * slope,
-        ambiguous: true,
-      };
+  // A missing boom or stray sound can be at either end as well as inside
+  // a volley. Fit the plausible endpoints, then score against both full
+  // streams so omitting an endpoint never gives a trend free credit.
+  const f = flashes.length - 1,
+    s = sounds.length - 1;
+  if (fewest > 1 && Math.abs(f - s) <= 1) {
+    const endpoints = [[0, 0, f, s]];
+    if (f > s) endpoints.push([1, 0, f, s], [0, 0, f - 1, s]);
+    if (s > f) endpoints.push([0, 1, f, s], [0, 0, f, s - 1]);
+    const trends = [];
+    for (const [startFlash, startSound, endFlash, endSound] of endpoints) {
+      const start = flashes[startFlash];
+      const span = flashes[endFlash] - start;
+      if (span <= 0) continue;
+      const first = sounds[startSound] - start;
+      const last = sounds[endSound] - flashes[endFlash];
+      const slope = (last - first) / span;
+      const at = (t: number) => first + (t - start) * slope;
+      const fit = coverage(at(flashes[0]), slope);
+      if (fit.count !== Math.min(flashes.length, sounds.length)) continue;
+      // Avoid choosing an entirely different alignment on the strength
+      // of timing differences smaller than a typical 30 fps video frame.
+      const error = Math.max(0, fit.error / fit.count - 1000 / 30);
+      trends.push({ at, missed: fit.missed, error });
+    }
+    // At a regular cadence two different alignments can fit equally well.
+    // Prefer the shorter delay on a tie, and flag every trend for review.
+    const middle = (flashes[0] + flashes[f]) / 2;
+    trends.sort(
+      (a, b) =>
+        a.missed - b.missed || a.error - b.error || a.at(middle) - b.at(middle),
+    );
+    if (trends.length) return { at: trends[0].at, ambiguous: true };
   }
   // Require more than two thirds of the observable events to agree. Two
   // disjoint bands with equal coverage can indicate a one-burst shift.
