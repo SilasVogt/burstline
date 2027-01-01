@@ -261,6 +261,27 @@ test("an irregular volley a kilometre away keeps its full spread of delays", () 
   expect(align(flashes, sounds, 13).map((p) => p.boom)).toEqual(sounds);
 });
 
+test.each([0.3, -0.1])(
+  "a missing boom does not shift a volley with delays changing by %s s",
+  (change) => {
+    const flashes = Array.from({ length: 12 }, (_, i) => 1 + i * 0.5);
+    const sounds = flashes.map(
+      (t, i) => t + (change > 0 ? 0.3 : 2) + i * change,
+    );
+    const end = sounds.at(-1)! + 1;
+    expect(align(flashes, sounds, end).map((p) => p.boom)).toEqual(sounds);
+    const rows = align(
+      flashes,
+      sounds.filter((_, i) => i !== 4),
+      end,
+    );
+    expect(rows.map((p) => p.boom)).toEqual(
+      sounds.map((t, i) => (i === 4 ? undefined : t)),
+    );
+    expect(rows.every((p) => p.boom === undefined || p.uncertain)).toBe(true);
+  },
+);
+
 test.each([
   [1, 2.9, 3.1],
   [0.5, 1.6, 1.8],

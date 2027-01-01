@@ -222,22 +222,15 @@ export function pairEvents(
 const tolerance = 0.155 + 1e-9;
 
 function barrageDelay(flashes: number[], sounds: number[], end: number) {
-  let best = 0,
-    firstFit = 0,
-    lastFit = 0;
-  let fewest = Infinity,
-    most = 0,
-    leastError = Infinity;
-  // For a fixed delay the viable intervals are ordered. Taking the first
+  // For ordered arrival times the viable intervals are ordered. Taking the first
   // available boom maximizes the number of one-to-one pairs in linear time.
-  for (let tick = 3; tick <= 1000; tick++) {
-    const delay = tick / 100;
+  function coverage(delay: number, slope = 0) {
     let j = 0,
       count = 0,
       clipped = 0,
       error = 0;
     for (const flash of flashes) {
-      const expected = flash + delay;
+      const expected = flash + delay + (flash - flashes[0]) * slope;
       while (
         j < sounds.length &&
         (sounds[j] - flash <= 0.025 || sounds[j] < expected - tolerance)
@@ -256,9 +249,21 @@ function barrageDelay(flashes: number[], sounds: number[], end: number) {
         clipped++;
       }
     }
-    // Both unexplained sounds and missing booms count. On a tie prefer
-    // more actual observations, then a tighter fit, then a shorter delay.
     const missed = flashes.length - clipped + sounds.length - 2 * count;
+    return { missed, count, error };
+  }
+
+  // Both unexplained sounds and missing booms count. On a tie prefer
+  // more actual observations, then a tighter fit, then a shorter delay.
+  let best = 0,
+    firstFit = 0,
+    lastFit = 0;
+  let fewest = Infinity,
+    most = 0,
+    leastError = Infinity;
+  for (let tick = 3; tick <= 1000; tick++) {
+    const delay = tick / 100;
+    const { missed, count, error } = coverage(delay);
     if (missed < fewest || (missed === fewest && count > most)) {
       fewest = missed;
       most = count;
@@ -272,10 +277,25 @@ function barrageDelay(flashes: number[], sounds: number[], end: number) {
       leastError = error;
     }
   }
+  // A sequence can move steadily nearer or farther away. Try the trend
+  // between its endpoints only if it explains every event except at most
+  // one and strictly improves on every fixed delay.
+  const span = flashes.at(-1)! - flashes[0];
+  if (fewest > 1 && span > 0 && Math.abs(flashes.length - sounds.length) <= 1) {
+    const first = sounds[0] - flashes[0];
+    const last = sounds.at(-1)! - flashes.at(-1)!;
+    const slope = (last - first) / span;
+    const fit = coverage(first, slope);
+    if (fit.count >= 3 && fit.count === Math.min(flashes.length, sounds.length))
+      return {
+        at: (t: number) => first + (t - flashes[0]) * slope,
+        ambiguous: true,
+      };
+  }
   // Require more than two thirds of the observable events to agree. Two
   // disjoint bands with equal coverage can indicate a one-burst shift.
   if (most >= 3 && most > fewest)
-    return { delay: best, ambiguous: lastFit - firstFit > 2 * tolerance };
+    return { at: () => best, ambiguous: lastFit - firstFit > 2 * tolerance };
 }
 
 function alternatingPrefix(flashes: number[], sounds: number[]) {
@@ -360,6 +380,7 @@ function pairGroup(flashes: number[], sounds: number[], end: number) {
     offset = 0;
   for (let i = 0; i < windows.length; i++) {
     const { start, delays, steps } = windows[i];
+    const expected = target?.at(flashes[i]);
     const row = new Float64Array(delays.length + 1);
     // Beyond the preceding window, skipping sounds carries its last score.
     const above = (j: number) => prev[Math.min(j - offset, prev.length - 1)];
@@ -385,11 +406,11 @@ function pairGroup(flashes: number[], sounds: number[], end: number) {
         if (c < set.length && Math.abs(set[c] - delay) < 0.16) support++;
       }
       let bonus = Math.min(support - 1, 3);
-      if (target && Math.abs(delay - target.delay) <= tolerance) {
+      if (expected !== undefined && Math.abs(delay - expected) <= tolerance) {
         bonus =
           targetWeight +
           maxBonus -
-          Math.round(Math.abs(delay - target.delay) * 1000);
+          Math.round(Math.abs(delay - expected) * 1000);
       }
       const score = above(j) + matchWeight + bonus;
       if (score > row[k + 1]) {
@@ -414,7 +435,7 @@ function pairGroup(flashes: number[], sounds: number[], end: number) {
         sounds[j + 1] - flashes[i] <= 10;
       const weak = target
         ? target.ambiguous ||
-          Math.abs(sounds[j] - flashes[i] - target.delay) > tolerance
+          Math.abs(sounds[j] - flashes[i] - target.at(flashes[i])) > tolerance
         : crowded;
       if (weak || competing) pair.uncertain = true;
       matches.push(pair);
