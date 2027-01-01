@@ -11,6 +11,12 @@ export const metres = (pair: Pair, temp: number) =>
     : Math.round((pair.boom - pair.flash) * (331.3 + 0.606 * temp));
 
 export function pairEvents(flashes: number[], sounds: number[]) {
+  if (!flashes.length) return [];
+  // With ordered flashes, a sound too early for the first cannot match any.
+  const first = sounds.findIndex((time) => time - flashes[0] > 0.025);
+  if (first < 0) return [];
+  if (first > 0) sounds = sounds.slice(first);
+
   // Once every flash has its own boom before the next flash, later sounds
   // cannot improve the alignment. They may be echoes of the final burst.
   if (

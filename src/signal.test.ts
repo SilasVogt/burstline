@@ -79,7 +79,15 @@ test.each([9.5, 20])(
     expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
   },
 );
-test("a leading sound forces alignment to prioritize match count over similar delays", () => {
+test("a missing final boom forces alignment to prioritize match count over similar delays", () => {
+  const pairs = pairEvents([1, 4.1, 6.9, 12], [0.5, 1.6, 5, 8.1]);
+  expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
+});
+test("leading noise and a trailing echo cannot shift isolated bursts", () => {
+  const pairs = pairEvents([1, 4.1, 6.9], [0.5, 1.6, 5, 8.1, 9.5]);
+  expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
+});
+test("a leading sound alone does not shift valid matches", () => {
   const pairs = pairEvents([1, 4.1, 6.9], [0.5, 1.6, 5, 8.1]);
   expect(pairs.map((pair) => metres(pair, 20))).toEqual([206, 309, 412]);
 });
