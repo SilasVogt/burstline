@@ -54,20 +54,31 @@ export function pairEvents(
   if (first > 0) sounds = sounds.slice(first);
 
   const shared = sharedDelayPairs(flashes, sounds, end);
+  // At a steady cadence even a one-burst shift can look like a shared delay.
+  // Prefer the complete sequence if as many of its delays agree to within
+  // three 30 fps frames. Compare whole milliseconds at the boundary.
+  if (flashes.length <= sounds.length) {
+    const delays = flashes.map((flash, i) => sounds[i] - flash);
+    const alternating = delays.every(
+      (delay, i) =>
+        delay > 0.025 &&
+        delay <= 10 &&
+        sounds[i] < (flashes[i + 1] ?? Infinity),
+    );
+    if (alternating) {
+      const supported =
+        !shared.length ||
+        delays.some(
+          (delay) =>
+            delays.filter(
+              (other) => Math.round(Math.abs(other - delay) * 1000) < 100,
+            ).length >= shared.length,
+        );
+      if (supported)
+        return flashes.map((flash, i) => ({ flash, boom: sounds[i] }));
+    }
+  }
   if (shared.length) return shared;
-
-  // Once every flash has its own boom before the next flash, later sounds
-  // cannot improve the alignment. They may be echoes of the final burst.
-  if (
-    flashes.length <= sounds.length &&
-    flashes.every((flash, i) => {
-      const delay = sounds[i] - flash;
-      return (
-        delay > 0.025 && delay <= 10 && sounds[i] < (flashes[i + 1] ?? Infinity)
-      );
-    })
-  )
-    return flashes.map((flash, i) => ({ flash, boom: sounds[i] }));
 
   // Score monotone one-to-one alignments. Either stream can skip an event.
   // Nearby flashes with similar delays provide evidence for a shared launch site.

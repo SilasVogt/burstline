@@ -125,3 +125,11 @@ test.each([false, true])(
     if (clipped) expect(rows[3].boom).toBeUndefined();
   },
 );
+test("steady spacing does not shift a complete sequence by one boom", () => {
+  const rows = align([1, 4, 7, 10], [2.4, 5.5, 8.5, 11.5], 13);
+  expect(rows.map((row) => metres(row, 20))).toEqual([481, 515, 515, 515]);
+  const sounds = [1.8, 3.9, 5.9, 7.9, 9.9];
+  expect(align([1, 3, 5, 7, 9], sounds, 11).map((row) => row.boom)).toEqual(
+    sounds,
+  );
+});
