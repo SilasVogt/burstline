@@ -255,6 +255,28 @@ test("the lower label moves out of the way of a burst directly above", () => {
   expect(active[0].square!.labelY).toBeGreaterThan(active[0].square!.top);
 });
 
+test("the upper label can move above its square to clear a lower burst", () => {
+  const pairs = [0.2, 0.44].map((y) => ({
+    flash: 1,
+    source: { ...source, x: 0.5, y },
+  }));
+  const alone = markers([pairs[0]], 1.15, 0, 128, 96, 384, 288);
+  expect(alone[0].square?.above).toBe(false);
+  const [upper, lower] = markers(pairs, 1.15, 0, 128, 96, 384, 288);
+  expect(upper.square?.above).toBe(true);
+  expect(upper.square!.labelY).toBe(upper.square!.top);
+  expect(lower.square?.above).toBe(false);
+});
+
+test("a visible burst leaves room above for the off-screen label", () => {
+  const pairs = [
+    { flash: 1, source: { kind: "diffuse" as const } },
+    { flash: 1, source: { ...source, x: 0.5, y: 0.28 } },
+  ];
+  const active = markers(pairs, 1.15, 0, 128, 96, 384, 288);
+  expect(active[1].square?.above).toBe(false);
+});
+
 test("two compact flashes at the same spot survive a dark interval", () => {
   const shell = dark.slice();
   illuminate(shell, 40, 28, 5, 4, 236);

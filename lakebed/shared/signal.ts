@@ -122,11 +122,9 @@ export function markers(
       );
     const top = box.top - 14,
       bottom = box.top + box.side + 14;
-    if (
-      (!clear(top) || (source?.kind === "diffuse" && top < 56)) &&
-      clear(bottom)
-    )
-      box.above = false;
+    const clearAbove = (source?.kind !== "diffuse" || top >= 56) && clear(top);
+    const clearBelow = clear(bottom);
+    if (clearAbove !== clearBelow) box.above = clearAbove;
     box.labelY = box.above ? box.top : box.top + box.side;
     const y = box.above ? top : bottom;
     marker.compact = labels.some(
