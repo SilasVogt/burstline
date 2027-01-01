@@ -1,15 +1,47 @@
 # Burstline
 
-A private, browser-based estimator for the line-of-sight distance from a camera to a firework. Drop in an original recording with sound or try the included synthetic clip. Select a burst to seek, correct the flash or sound time in seconds, or add a missed burst at the playhead.
+[Open Burstline on Lakebed](https://burstline.lakebed.app)
+
+Estimate how far each firework was from the camera. Burstline locates flashes in your video, looks for the corresponding booms, and labels the bursts during playback. Your recording and measurements stay in the browser. Only the optional sample clip is fetched from GitHub.
+
+## Try it on a phone
+
+1. Open the link in Safari on iPhone, or a current browser on another device.
+2. Tap **Choose video** and pick an original recording with sound from Photos or Files. Or tap **Try a sample video** for an eight-second test.
+3. Tap **Analyze video**. Keep the tab visible while the clip plays through.
+4. Tap a burst to see it in the video. Scrub the waveform, replay a burst, or use **Edit timing** to correct its flash and sound. Leave the sound blank to clear a bad match. You can also add a missed burst at the playhead.
+
+The sample has delays of 1.40, 0.80 and 1.90 seconds. At 20 °C expect about 481 m, 275 m and 652 m. Frame timing varies by device. Use the settings button to change the temperature or switch to feet.
+
+## Recording and measurement limits
+
+Use normal-speed clips up to ten minutes long. Start before the first flash and record through the last boom. MOV, MP4 and WebM support depends on the codecs available to the browser. For iPhone HEVC video try Safari. If playback fails, export an H.264 MP4 with AAC audio. Short clips with separate bursts work best on phones.
+
+The analyzer measures brightness increases on a 16 × 12 grid and detects sharp changes in 10 ms audio windows. It pairs flashes and sounds in time order, looks for consistent delays and allows up to ten seconds per boom. Distance in metres is the delay in seconds multiplied by `331.3 + 0.606 × temperature in °C`. This is the straight-line distance to the burst, including its height.
+
+Overlapping bursts, echoes, edits, frame rate, camera movement, wind and recording sync can all affect results. **Check** flags some ambiguous matches. Even an unflagged estimate can be wrong.
 
 ## Development
 
-Use Node 24, pnpm 10 and Bun. Run `pnpm install --frozen-lockfile`, `pnpm dev`, `pnpm check`, `bun test` and `pnpm build`. For Cloudflare Pages use the Astro preset, build command `pnpm build`, output directory `dist` and HTTPS. No backend, account keys or video uploads are needed.
+The deployed app lives in [lakebed](lakebed/). Use Node 24 and run these commands from that directory.
 
-## Measurement limits
+```sh
+npx lakebed check
+npx lakebed dev --host 127.0.0.1
+```
 
-Mediabunny decodes local media using WebCodecs, with a lazy software decoder for HEVC. Use Safari 26+ or another browser with AAC support for iPhone MOV files. Playback support can differ from analysis support. For unsupported codecs export H.264/AAC MP4. Clips are limited to ten minutes.
+The Lakebed client uses Preact, native video playback and Web Audio. It can read just the AAC track from large, non-fragmented MOV and MP4 files. There are no server data operations, uploads or credentials required to run it. See [the capsule README](lakebed/README.md) for deployment.
 
-The analyzer measures positive brightness changes on a 16 × 12 grid and detects sharp increases in 10 ms audio windows. It scores possible matches in time order, favouring similar delays across nearby bursts, allowing up to ten seconds per boom. Distance in metres is delay in seconds multiplied by 331.3 + 0.606 × temperature in °C. These are estimates, including altitude. Frame rate, wind, echoes, edits, camera motion, recording sync and overlapping fireworks can all affect results. Isolated bursts work best. The sample has delays of 1.40, 0.80 and 1.90 seconds.
+The repository also includes a local Astro player for desktops that need software HEVC decoding. It uses Mediabunny and shares [the signal analysis](lakebed/shared/signal.ts) with the Lakebed app. To run the tests and optional desktop player, use pnpm 10 and Bun at the repository root.
 
-The artwork and sample were generated for this project. Bundled libraries and fonts retain their respective licenses.
+```sh
+pnpm install --frozen-lockfile
+bun test
+pnpm check
+pnpm build
+pnpm dev
+```
+
+## License
+
+[MIT](LICENSE). The artwork and synthetic sample were generated for this project. Bundled libraries and fonts retain their respective licenses.

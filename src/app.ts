@@ -1,4 +1,4 @@
-import { metres, type Pair } from "./signal";
+import { metres, type Pair } from "../lakebed/shared/signal";
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const dialog = document.querySelector("dialog")!;
@@ -85,7 +85,7 @@ async function start(upload?: File) {
     const result = await analyze(
       blob,
       (value) => {
-        if (value - progress.value < 0.003) return;
+        if (signal.aborted || value - progress.value < 0.003) return;
         progress.value = value;
         el("phase").textContent =
           value < 0.25 ? "Listening for booms…" : "Looking for flashes…";
@@ -113,6 +113,7 @@ async function start(upload?: File) {
         if (src && !token.aborted) {
           still.src = src;
           still.hidden = false;
+          marker();
         }
       } catch {
         if (!token.aborted)
@@ -225,7 +226,12 @@ video.ontimeupdate = () => {
 
 window.onresize = marker;
 canvas.onclick = (e) => {
-  seek((e.offsetX / canvas.clientWidth) * duration);
+  seek(
+    Math.min(
+      duration,
+      Math.max(0, (e.offsetX / canvas.clientWidth) * duration),
+    ),
+  );
 };
 function render() {
   showFrame();
@@ -260,6 +266,12 @@ function render() {
         field.max = String(duration);
         field.value = pair[key]?.toFixed(3) ?? "";
         field.onchange = () => {
+          if (key === "boom" && !field.value && !field.validity.badInput) {
+            delete pair.boom;
+            measure();
+            draw();
+            return;
+          }
           const t = field.valueAsNumber;
           if (
             t >= 0 &&
@@ -276,7 +288,7 @@ function render() {
             seek(t);
             measure();
             draw();
-          } else field.value = String(pair[key] ?? "");
+          } else field.value = pair[key]?.toFixed(3) ?? "";
         };
         label.append(field);
         edit.append(label);

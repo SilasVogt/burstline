@@ -222,3 +222,16 @@ export function accumulateEnergy(
     }
   }
 }
+
+// Lossless trims can expose negative-time preroll frames to a decoder.
+// Use them for the brightness baseline but never report them as bursts.
+export function isFlash(
+  time: number,
+  score: number,
+  baseline: number,
+  previous = -1,
+) {
+  return (
+    time >= 0 && score > Math.max(14, baseline * 3.2) && time - previous > 0.38
+  );
+}

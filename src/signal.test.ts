@@ -2,11 +2,12 @@ import { test, expect } from "bun:test";
 import {
   align,
   accumulateEnergy,
+  isFlash,
   flashScore,
   metres,
   onsets,
   pairEvents,
-} from "./signal";
+} from "../lakebed/shared/signal";
 test("distance changes with air temperature", () => {
   const pair = { flash: 1, boom: 3 };
   expect(metres(pair, 20)).toBe(687);
@@ -158,4 +159,8 @@ test("steady bursts preserve their earlier booms with a clipped ending or a trai
   expect(clipped.map((row) => row.boom)).toEqual([...sounds, undefined]);
   const echo = align([1, 4, 7, 10], [...sounds, 13.6], 14);
   expect(echo.map((row) => row.boom)).toEqual(sounds);
+});
+test("a lossless trim does not turn a preroll flash into a visible burst", () => {
+  expect(isFlash(-0.3, 100, 0)).toBe(false);
+  expect(isFlash(0, 100, 0)).toBe(true);
 });

@@ -5,7 +5,13 @@ import {
   AudioBufferSink,
   CanvasSink,
 } from "mediabunny";
-import { flashScore, onsets, align, accumulateEnergy } from "./signal";
+import {
+  isFlash,
+  flashScore,
+  onsets,
+  align,
+  accumulateEnergy,
+} from "../lakebed/shared/signal";
 
 export async function analyze(
   file: Blob,
@@ -21,14 +27,18 @@ export async function analyze(
   signal.addEventListener("abort", dispose);
   try {
     const video = await input.getPrimaryVideoTrack();
-    const audio = await input.getPrimaryAudioTrack();
+    let audio = await input.getPrimaryAudioTrack();
     if (!video || !audio)
       throw Error("Choose a video with a recorded audio track.");
     if ((await video.getCodec()) === "hevc") {
       const { registerHevcDecoder } = await import("@hevcjs/mediabunny-plugin");
       await registerHevcDecoder();
     }
-    if (!(await video.canDecode()) || !(await audio.canDecode()))
+    if (!(await audio.canDecode()))
+      audio = await input.getPrimaryAudioTrack({
+        filter: (track) => track.canDecode(),
+      });
+    if (!(await video.canDecode()) || !audio)
       throw Error(
         "This browser can’t decode the recording. Try Safari 26+ or current Chrome with H.264/AAC support.",
       );
@@ -64,11 +74,8 @@ export async function analyze(
       const pixels = canvas.getContext("2d")!.getImageData(0, 0, 128, 96).data;
       if (previous) {
         const { score, x, y } = flashScore(pixels, previous);
-        if (
-          score > Math.max(14, baseline * 3.2) &&
-          timestamp - (flashes.at(-1) ?? -1) > 0.38
-        ) {
-          const t = Math.max(0, timestamp);
+        if (isFlash(timestamp, score, baseline, flashes.at(-1))) {
+          const t = timestamp;
           flashes.push(t);
           positions.set(t, { x, y });
         }
