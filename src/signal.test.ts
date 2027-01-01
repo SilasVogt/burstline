@@ -133,3 +133,22 @@ test("steady spacing does not shift a complete sequence by one boom", () => {
     sounds,
   );
 });
+test("a missed boom in a steady sequence leaves only that burst unmatched", () => {
+  for (const flashes of [
+    [1, 4, 7, 10, 13],
+    [1, 3, 5, 7, 9, 11],
+  ]) {
+    const delay = flashes.length === 5 ? 1.4 : 0.5;
+    const sounds = flashes.map((f) => f + delay);
+    for (let missed = 0; missed < flashes.length; missed++) {
+      const rows = align(
+        flashes,
+        sounds.filter((_, i) => i !== missed),
+        flashes.at(-1)! + 2,
+      );
+      expect(rows.map((row) => row.boom)).toEqual(
+        sounds.map((t, i) => (i === missed ? undefined : t)),
+      );
+    }
+  }
+});

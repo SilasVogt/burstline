@@ -16,11 +16,20 @@ export const metres = (pair: Pair, temp: number) =>
 // an otherwise valid chronological alignment.
 function sharedDelayPairs(flashes: number[], sounds: number[], end: number) {
   let best: Pair[] = [];
-  for (const start of sounds) {
-    const delay = start - flashes[0];
+  // If a boom is missing, the first sound may belong to a later flash.
+  // Try shorter delays first so periodic bursts do not shift by a full cycle.
+  const delays = sounds.map((sound) => sound - flashes[0]);
+  if (sounds.length < flashes.length) {
+    for (let i = 1; i < flashes.length && flashes[i] < sounds[0] - 0.025; i++) {
+      const delay = sounds[0] - flashes[i];
+      if (delay <= 10) delays.unshift(delay);
+    }
+  }
+  for (const delay of delays) {
     if (delay > 10) break;
     const pairs: Pair[] = [];
     let j = 0;
+    let gap = false;
     for (const flash of flashes) {
       const expected = flash + delay;
       while (j < sounds.length && sounds[j] < expected - 0.07) j++;
@@ -30,14 +39,19 @@ function sharedDelayPairs(flashes: number[], sounds: number[], end: number) {
         boom > expected + 0.07 ||
         boom - flash <= 0.025 ||
         boom - flash > 10
-      )
-        break;
+      ) {
+        if (expected > end) break;
+        gap = true;
+        continue;
+      }
       pairs.push({ flash, boom });
       j++;
     }
-    if (pairs.length < 3 || pairs.length <= best.length) continue;
-    if (pairs.length === flashes.length) return pairs;
-    if (flashes[pairs.length] + delay > end) best = pairs;
+    if (pairs.length < 3) continue;
+    // Allow internal gaps only when the same delay explains every sound.
+    if (pairs.length === sounds.length || pairs.length === flashes.length)
+      return pairs;
+    if (!gap && pairs.length > best.length) best = pairs;
   }
   return best;
 }
