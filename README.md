@@ -11,7 +11,7 @@ Estimate how far each firework was from the camera. Burstline locates flashes in
 3. Tap **Analyze video**. Keep the tab visible while the clip plays through.
 4. Tap a burst to see it in the video. Scrub the waveform, replay a burst, or use **Edit timing** to correct its flash and sound. Leave the sound blank to clear a bad match. You can also add a missed burst at the playhead.
 
-A square marks where the analyzer found a bright, localized burst. If the ground, clouds or smoke light up without a clear source, **Possibly off-screen** appears instead. The flash can still be timed against a boom. The square marks the estimated origin at the flash, so moving the camera can shift the burst away from it during playback. Editing the flash time clears its original location.
+Numbered squares mark the likely sources of bursts. Several can appear at once. Tap a result to bring its label to the front. If the ground, clouds or smoke light up without a clear source, **Possibly off-screen** appears instead. The flash can still be timed against a boom. The boxes follow small camera movements briefly. Fast pans and zooms can throw them off. Editing the flash time clears its original location.
 
 The sample has delays of 1.40, 0.80 and 1.90 seconds. At 20 °C expect about 481 m, 275 m and 652 m. Frame timing varies by device. Use the settings button to change the temperature or switch to feet.
 
@@ -19,9 +19,13 @@ The sample has delays of 1.40, 0.80 and 1.90 seconds. At 20 °C expect about 481
 
 Use normal-speed clips up to ten minutes long. Start before the first flash and record through the last boom. MOV, MP4 and WebM support depends on the codecs available to the browser. For iPhone HEVC video try Safari. If playback fails, export an H.264 MP4 with AAC audio. Short clips with separate bursts work best on phones.
 
-The analyzer measures brightness increases on a 16 × 12 grid and detects sharp changes in 10 ms audio windows. It pairs flashes and sounds in time order, looks for consistent delays and allows up to ten seconds per boom. Distance in metres is the delay in seconds multiplied by `331.3 + 0.606 × temperature in °C`. This is the straight-line distance to the burst, including its height.
+The analyzer tracks separate clusters of newly lit pixels in a 128 × 96 image. It remembers persistent lights, compensates for camera shake and groups expanding sparks near each flash. To keep memory use bounded on phones, it asks for a shorter clip if it finds more than 2,400 candidates.
 
-The analyzer looks for a compact bright region with a sharp falloff around it. Small reflections can resemble a burst, and a close or obscured firework can look like indirect light. Overlapping bursts, echoes, edits, frame rate, camera movement, wind and recording sync can all affect results. **Check** flags some ambiguous matches. Even an unflagged estimate can be wrong.
+The results list opens with up to 60 entries. Use **Show more bursts** to see the next group.
+
+The audio detector looks for sharp changes in 10 ms windows. Burstline pairs flashes and sounds in time order, looks for consistent delays and allows up to ten seconds per boom. In busy scenes it favors matches with fewer intervening events. Each recorded boom is used at most once in the automatic results. Sound alone cannot tell which of two simultaneous bursts went with which boom. Distance in metres is the delay in seconds multiplied by `331.3 + 0.606 × temperature in °C`. This is the straight-line distance to the burst, including its height.
+
+The analyzer looks for a compact bright region with a sharp falloff around it. Small reflections and blinking lights can resemble a burst, and a close or obscured firework can look like indirect light. Overlapping bursts, echoes, edits, frame rate, camera movement, wind and recording sync can all affect results. **Check** flags some ambiguous matches. Even an unflagged estimate can be wrong.
 
 ## Development
 

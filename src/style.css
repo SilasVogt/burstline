@@ -452,7 +452,7 @@ article strong {
 #player {
   position: relative;
 }
-#burst-box {
+.burst-box {
   position: absolute;
   pointer-events: none;
   border: 2px solid white;
@@ -461,7 +461,7 @@ article strong {
     0 0 0 1px #070d26aa,
     inset 0 0 0 1px #070d26aa;
 }
-#marker {
+.marker {
   position: absolute;
   pointer-events: none;
   background: #090d19dc;

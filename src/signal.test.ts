@@ -1,9 +1,8 @@
 import { test, expect } from "bun:test";
+import { FlashDetector } from "../lakebed/shared/detector";
 import {
   align,
   accumulateEnergy,
-  isFlash,
-  flashScore,
   metres,
   onsets,
   pairEvents,
@@ -29,8 +28,17 @@ test("localizes a small flash and ignores fading", () => {
   const a = new Uint8ClampedArray(128 * 96 * 4);
   const b = a.slice();
   for (let i = 0; i < 8; i++) b.fill(220, i * 512, i * 512 + 32);
-  expect(flashScore(b, a)).toEqual({ score: 220, x: 1 / 32, y: 1 / 24 });
-  expect(flashScore(a, b).score).toBe(0);
+  const detector = new FlashDetector();
+  detector.add(0, a);
+  detector.add(0.1, b);
+  detector.add(0.2, a);
+  expect(detector.results()).toMatchObject([
+    {
+      flash: 0.1,
+      peak: 220,
+      source: { kind: "visible", x: 1 / 32, y: 1 / 24 },
+    },
+  ]);
 });
 test("an isolated right-channel boom survives stereo analysis", () => {
   const levels = new Float32Array(20);
@@ -161,11 +169,32 @@ test("steady bursts preserve their earlier booms with a clipped ending or a trai
   expect(echo.map((row) => row.boom)).toEqual(sounds);
 });
 test("a lossless trim does not turn a preroll flash into a visible burst", () => {
-  expect(isFlash(-0.3, 100, 0)).toBe(false);
-  expect(isFlash(0, 100, 0)).toBe(true);
+  const detector = new FlashDetector();
+  const dark = new Uint8ClampedArray(128 * 96 * 4);
+  const lit = dark.slice().fill(220, 0, 8 * 4);
+  detector.add(-0.4, dark);
+  detector.add(-0.3, lit);
+  detector.add(-0.1, dark);
+  lit.fill(220, 8 * 4, 128 * 4);
+  detector.add(0, lit);
+  expect(detector.results().map((d) => d.flash)).toEqual([0]);
 });
 test("a stray noise before the last boom does not override a consistent delay", () => {
   const rows = align([1, 4.2, 7.9, 11], [2.4, 5.6, 9.3, 11.5, 12.4], 16);
   expect(rows.map((p) => metres(p, 20))).toEqual([481, 481, 481, 481]);
   expect(rows[3].uncertain).toBe(true);
+});
+
+test("unrelated noise cannot drag a busy show several seconds out of sync", () => {
+  const flashes = Array.from({ length: 25 }, (_, i) => 1 + i * 0.36);
+  const sounds = flashes.map((t) => t + 0.24);
+  // A stray noise, a missed boom, and a long trailing run of unrelated sounds.
+  sounds.splice(8, 1);
+  sounds.splice(3, 0, 2.25);
+  sounds.push(10.3, 10.6, 11.1, 13.2, 15);
+  const result = align(flashes, sounds, 16);
+  expect(
+    result.every((p) => p.boom === undefined || p.boom - p.flash < 1),
+  ).toBe(true);
+  expect(result.filter((p) => p.boom !== undefined).length).toBeGreaterThan(21);
 });

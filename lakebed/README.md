@@ -6,4 +6,4 @@ Run `npx lakebed build` to check the bundle. To publish your own copy, run `npx 
 
 The browser decodes local media. No video or measurements are stored on the server. The optional sample is a public synthetic MP4 from the Burstline repository.
 
-The signal analysis lives in `shared/signal.ts`. Run `bun test` from the repository root after installing the root development dependencies.
+The flash detector lives in `shared/detector.ts`. Audio analysis and matching live in `shared/signal.ts`. Run `bun test` from the repository root after installing the root development dependencies.

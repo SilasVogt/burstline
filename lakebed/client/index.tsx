@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { burstAt, metres, reviewTime, type Pair } from "../shared/signal";
-import { burstSquare } from "../shared/flash-source";
+import { markers, metres, reviewTime, type Pair } from "../shared/signal";
 import { scan, type Scan } from "./scan";
 
 const sample =
@@ -120,6 +119,108 @@ function time(s: number) {
 type Clip = { url: string; name: string; blob: Blob };
 type Mode = "pick" | "ready" | "scan" | "results";
 
+// Keep the boxes in sync between coarse timeupdate events without
+// redrawing the waveform or every result row at the video frame rate.
+function Overlay({
+  video,
+  pairs,
+  seconds,
+  selected,
+  distance,
+}: {
+  video: HTMLVideoElement | null;
+  pairs: Pair[];
+  seconds: number;
+  selected: number;
+  distance: (p: Pair) => string;
+}) {
+  const [playingTime, tick] = useState<number | null>(null);
+  useEffect(() => {
+    if (!video) return;
+    let frame = 0;
+    function update() {
+      if (!video || video.paused) {
+        tick(null);
+        return;
+      }
+      tick(video.currentTime);
+      frame = requestAnimationFrame(update);
+    }
+    function sync() {
+      cancelAnimationFrame(frame);
+      update();
+    }
+    sync();
+    video.addEventListener("play", sync);
+    video.addEventListener("pause", sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      video.removeEventListener("play", sync);
+      video.removeEventListener("pause", sync);
+    };
+  }, [video]);
+  if (!video) return null;
+  const active = markers(
+    pairs,
+    playingTime ?? seconds,
+    video.paused ? selected : -1,
+    video.videoWidth,
+    video.videoHeight,
+    video.clientWidth,
+    video.clientHeight,
+  );
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {active.map(({ index, square, compact }, order) => {
+        const burst = pairs[index],
+          label = distance(burst);
+        return (
+          <div key={index} className={order === 0 ? "relative z-10" : ""}>
+            {square && (
+              <div
+                data-burst-box={index + 1}
+                style={{
+                  left: square.left,
+                  top: square.top,
+                  width: square.side,
+                  height: square.side,
+                }}
+                className="absolute rounded-[4px] border-2 border-white shadow-[0_0_0_1px_#070d26aa,inset_0_0_0_1px_#070d26aa]"
+              />
+            )}
+            <div
+              style={{
+                left:
+                  compact && square
+                    ? square.left + square.side / 2
+                    : (square?.labelX ?? "50%"),
+                top: square?.labelY ?? 12,
+              }}
+              className={
+                "absolute flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-md text-xs font-semibold tabular-nums text-white shadow-md " +
+                (compact ? "px-1 py-0.5 " : "px-1.5 py-1 ") +
+                (square ? "bg-[#233fde] " : "bg-[#131932ed] ") +
+                (square?.above ? "-translate-y-full" : "")
+              }
+            >
+              <span className="grid min-w-4 place-content-center rounded-full bg-white px-1 text-[11px] font-bold text-[#233fde]">
+                {index + 1}
+              </span>
+              {!square && <span>Possibly off-screen</span>}
+              {!compact && label !== "—" && (
+                <span>
+                  {label}
+                  {burst.uncertain ? " ?" : ""}
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function App() {
   const [clip, setClip] = useState<Clip | null>(null);
   const [mode, setMode] = useState<Mode>("pick");
@@ -131,6 +232,7 @@ export function App() {
   const [data, setData] = useState<Scan | null>(null);
   const [pairs, setPairs] = useState<Pair[]>([]);
   const [selected, select] = useState(0);
+  const [shown, show] = useState(60);
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -197,6 +299,7 @@ export function App() {
     setReady(false);
     setData(null);
     setPairs([]);
+    show(60);
     select(0);
     setDraft(false);
     setEdit(false);
@@ -264,9 +367,14 @@ export function App() {
       setData(result);
       setPairs(result.pairs);
       setMode("results");
-      setSeconds(
-        result.pairs.length ? reviewTime(result.pairs[0], result.duration) : 0,
-      );
+      const first = result.pairs.length
+        ? reviewTime(result.pairs[0], result.duration)
+        : 0;
+      setSeconds(first);
+      if (!result.needsNewPlayer) {
+        v.muted = false;
+        v.currentTime = first;
+      }
     } catch (e) {
       if (!token.signal.aborted) {
         reset();
@@ -362,57 +470,11 @@ export function App() {
     ctx.fillRect((seconds / duration) * w, 0, 3, h);
   }, [data, pairs, selected, seconds]);
 
-  const v = video.current;
-  function overlay() {
-    const markerIndex = burstAt(pairs, seconds);
-    const burst = pairs[markerIndex];
-    if (!burst?.source || !v || !v.videoWidth || !v.videoHeight) return null;
-    const square =
-      burst.source.kind === "visible"
-        ? burstSquare(
-            burst.source,
-            v.videoWidth,
-            v.videoHeight,
-            v.clientWidth,
-            v.clientHeight,
-          )
-        : null;
-    return (
-      <div key={size} className="pointer-events-none absolute inset-0">
-        {square && (
-          <div
-            data-burst-box={markerIndex + 1}
-            style={{
-              left: square.left,
-              top: square.top,
-              width: square.side,
-              height: square.side,
-            }}
-            className="absolute rounded-[4px] border-2 border-white shadow-[0_0_0_1px_#070d26aa,inset_0_0_0_1px_#070d26aa]"
-          />
-        )}
-        <div
-          style={{ left: square?.labelX ?? "50%", top: square?.labelY ?? 12 }}
-          className={
-            "absolute flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-sm font-semibold tabular-nums text-white shadow-md " +
-            (square ? "bg-[#233fde] " : "bg-[#131932ed] ") +
-            (square?.above ? "-translate-y-full" : "")
-          }
-        >
-          <span className="grid size-5 place-content-center rounded-full bg-white text-xs font-bold text-[#233fde]">
-            {markerIndex + 1}
-          </span>
-          {!square && <span>Possibly off-screen</span>}
-          {burst.boom !== undefined && valid && (
-            <span>
-              {distance(burst)}
-              {burst.uncertain ? " ?" : ""}
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  }
+  // A busy clip can have hundreds of results. Keep the current edit
+  // accessible even when it was appended beyond the expanded rows.
+  const rows = pairs.slice(0, shown).map((p, i) => ({ p, i }));
+  if (selected >= shown && pairs[selected])
+    rows.push({ p: pairs[selected], i: selected });
   return (
     <div
       className="min-h-dvh bg-[#f5f6fa] font-sans text-[#12182b] antialiased"
@@ -600,7 +662,7 @@ export function App() {
                 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white md:sticky md:top-4">
                   <div className="relative bg-[#0c1020]">
                     <video
-                      key={mode === "results" ? "playback" : "scan"}
+                      key={data?.needsNewPlayer ? "playback" : "scan"}
                       ref={video}
                       className="block w-full object-contain"
                       style={{
@@ -616,11 +678,18 @@ export function App() {
                       controls={mode === "results"}
                       onLoadedMetadata={(e) => {
                         const el = e.currentTarget;
+                        if (el !== video.current) return;
                         if (
                           !el.videoWidth ||
                           !Number.isFinite(el.duration) ||
                           el.duration > 600
                         ) {
+                          if (mode === "results") {
+                            setError(
+                              "Video playback is unavailable. Your measurements are still here.",
+                            );
+                            return;
+                          }
                           reset();
                           setError(
                             !el.videoWidth
@@ -630,26 +699,73 @@ export function App() {
                           return;
                         }
                         if (mode === "results") {
+                          setError("");
                           el.currentTime = seconds;
                           resize((n) => n + 1);
                         } else setReady(true);
                       }}
-                      onError={() => {
+                      onError={(e) => {
+                        if (e.currentTarget !== video.current) return;
+                        // Keep the results if the decoder fails when seeking
+                        // or reopening the video for replay.
+                        if (mode === "results") {
+                          setError(
+                            "Video playback is unavailable. Your measurements are still here.",
+                          );
+                          return;
+                        }
                         reset();
                         setError(
                           "This video can’t play here. Try Safari for iPhone MOV files, or export as H.264 MP4.",
                         );
                       }}
                       onTimeUpdate={(e) => {
-                        if (mode === "results")
+                        if (
+                          mode === "results" &&
+                          !error &&
+                          e.currentTarget.readyState
+                        )
                           setSeconds(e.currentTarget.currentTime);
                       }}
                       onSeeked={(e) => {
-                        if (mode === "results")
+                        if (
+                          mode === "results" &&
+                          !error &&
+                          e.currentTarget.readyState
+                        )
                           setSeconds(e.currentTarget.currentTime);
                       }}
                     />
-                    {mode === "results" && overlay()}
+                    {mode === "results" && error && (
+                      <div
+                        role="alert"
+                        className="absolute inset-0 grid place-content-center justify-items-center gap-3 bg-[#0c1020] p-5 text-center text-sm text-white"
+                      >
+                        <p>{error}</p>
+                        <button
+                          className={action}
+                          onClick={() => {
+                            const v = video.current;
+                            if (v) {
+                              v.src = clip.url;
+                              v.load();
+                            }
+                          }}
+                        >
+                          Retry playback
+                        </button>
+                      </div>
+                    )}
+                    {mode === "results" && !error && (
+                      <Overlay
+                        key={size}
+                        video={video.current}
+                        pairs={pairs}
+                        seconds={seconds}
+                        selected={selected}
+                        distance={distance}
+                      />
+                    )}
                   </div>
                   {mode === "scan" ? (
                     <div className="p-5" role="status">
@@ -745,7 +861,7 @@ export function App() {
                       </p>
                     )}
                     <div className="grid gap-2">
-                      {pairs.map((p, i) => (
+                      {rows.map(({ p, i }) => (
                         <article
                           key={i}
                           className={
@@ -886,6 +1002,14 @@ export function App() {
                         </article>
                       ))}
                     </div>
+                    {pairs.length > rows.length && (
+                      <button
+                        className={subtle + " mt-3 w-full"}
+                        onClick={() => show((n) => n + 60)}
+                      >
+                        Show more bursts
+                      </button>
+                    )}
                     {!edit && (
                       <button
                         className={subtle + " mt-3 w-full"}
@@ -930,8 +1054,8 @@ export function App() {
           later. Each distance includes the height of the burst.
         </p>
         <p className="mb-4 leading-6">
-          A square marks the likely source. If only the ground or clouds light
-          up, the burst may be off-screen. You can still check its timing.
+          Numbered squares mark the likely sources. If only the ground or clouds
+          light up, the burst may be off-screen. You can still check its timing.
         </p>
         <p className="mb-5 leading-6 text-slate-600">
           Start filming before the first flash. Use normal speed and keep the

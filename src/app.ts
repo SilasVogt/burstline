@@ -1,10 +1,9 @@
 import {
-  burstAt,
+  markers,
   metres,
   reviewTime,
   type Pair,
 } from "../lakebed/shared/signal";
-import { burstSquare } from "../lakebed/shared/flash-source";
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const dialog = document.querySelector("dialog")!;
@@ -46,6 +45,7 @@ const still = el<HTMLImageElement>("still");
 let showFrame = () => {};
 let snapshot: AbortController | undefined;
 let playhead = 0;
+let shown = 60;
 function seek(t: number) {
   playhead = t;
   if (!video.error) video.currentTime = t;
@@ -53,6 +53,7 @@ function seek(t: number) {
 }
 function reset() {
   playhead = 0;
+  shown = 60;
   video.hidden = false;
   snapshot?.abort();
   showFrame = () => {};
@@ -181,44 +182,58 @@ function draw() {
     playhead.toFixed(2) + " / " + duration.toFixed(2) + " s";
 }
 function marker() {
-  const tag = el("marker");
-  const box = el("burst-box");
-  box.hidden = true;
-  const burst = pairs[still.hidden ? burstAt(pairs, playhead) : selected];
-  tag.hidden = true;
   const target = still.hidden ? video : still;
   const width = still.hidden ? video.videoWidth : still.naturalWidth;
   const height = still.hidden ? video.videoHeight : still.naturalHeight;
-  if (!burst?.source || !width || !height || target.hidden) return;
-  const distance =
-    burst.boom !== undefined && temp.value && temp.validity.valid
-      ? metres(burst, temp.valueAsNumber) + " m"
-      : "No distance";
-  if (burst.source.kind === "visible") {
-    const square = burstSquare(
-      burst.source,
-      width,
-      height,
-      target.clientWidth,
-      target.clientHeight,
-    );
-    box.style.left = square.left + "px";
-    box.style.top = square.top + "px";
-    box.style.width = box.style.height = square.side + "px";
-    box.hidden = false;
-    tag.style.left = square.labelX + "px";
-    tag.style.top = square.labelY + "px";
-    tag.style.transform = square.above
-      ? "translate(-50%, -100%)"
-      : "translateX(-50%)";
-    tag.textContent = distance;
-  } else {
-    tag.style.left = "50%";
-    tag.style.top = "12px";
-    tag.style.transform = "translateX(-50%)";
-    tag.textContent = "Possibly off-screen · " + distance;
+  const layer = el("markers");
+  layer.replaceChildren();
+  if (target.hidden) return;
+  const seconds =
+    !still.hidden && pairs[selected]
+      ? reviewTime(pairs[selected], duration)
+      : playhead;
+  const active = markers(
+    pairs,
+    seconds,
+    video.paused || !still.hidden ? selected : -1,
+    width,
+    height,
+    target.clientWidth,
+    target.clientHeight,
+  );
+  // Paint the focused result last so its label stays in front.
+  for (const { index, square, compact } of active.reverse()) {
+    const burst = pairs[index];
+    const distance =
+      burst.boom !== undefined && temp.value && temp.validity.valid
+        ? metres(burst, temp.valueAsNumber) +
+          " m" +
+          (burst.uncertain ? " ?" : "")
+        : "No distance";
+    const tag = document.createElement("div");
+    tag.className = "marker";
+    if (square) {
+      const box = document.createElement("div");
+      box.className = "burst-box";
+      box.style.left = square.left + "px";
+      box.style.top = square.top + "px";
+      box.style.width = box.style.height = square.side + "px";
+      layer.append(box);
+      tag.style.left =
+        (compact ? square.left + square.side / 2 : square.labelX) + "px";
+      tag.style.top = square.labelY + "px";
+      tag.style.transform = square.above
+        ? "translate(-50%, -100%)"
+        : "translateX(-50%)";
+      tag.textContent = String(index + 1) + (compact ? "" : " · " + distance);
+    } else {
+      tag.style.left = "50%";
+      tag.style.top = "12px";
+      tag.style.transform = "translateX(-50%)";
+      tag.textContent = "Possibly off-screen · " + distance;
+    }
+    layer.append(tag);
   }
-  tag.hidden = false;
 }
 still.onload = marker;
 video.ontimeupdate = () => {
@@ -245,7 +260,9 @@ function render() {
   const list = el("list");
   list.replaceChildren();
   pairs.forEach((pair, index) => {
+    if (index >= shown && index !== selected) return;
     const article = document.createElement("article");
+    article.dataset.burst = String(index);
     const active = index === selected;
     article.classList.toggle("active", active);
     article.innerHTML =
@@ -309,13 +326,23 @@ function render() {
     }
     list.append(article);
   });
+  if (pairs.length > shown) {
+    const more = document.createElement("button");
+    more.className = "outline";
+    more.textContent = "Show more bursts";
+    more.onclick = () => {
+      shown += 60;
+      render();
+    };
+    list.append(more);
+  }
   measure();
   draw();
 }
 function measure() {
   marker();
-  document.querySelectorAll("article").forEach((a, i) => {
-    const pair = pairs[i];
+  document.querySelectorAll("article").forEach((a) => {
+    const pair = pairs[Number(a.dataset.burst)];
     const delay =
       pair.boom === undefined
         ? "No boom found"

@@ -1,4 +1,4 @@
-import type { FlashSource } from "./flash-source";
+import { burstSquare, type FlashSource } from "./flash-source";
 
 export type Pair = {
   flash: number;
@@ -12,20 +12,130 @@ export function reviewTime(pair: Pair, duration: number) {
   return Math.min(pair.flash + offset, Math.max(pair.flash, duration - 0.001));
 }
 
-// Edits and additions can leave the list out of order. An unlocated flash
-// must also dismiss the previous square when it becomes the current event.
+// Edits can leave the list out of order. Equal-time detections are stored
+// strongest first, so keep the first one in front during playback.
 export function burstAt(pairs: Pair[], seconds: number) {
   let index = -1;
   for (let i = 0; i < pairs.length; i++) {
     const time = pairs[i].flash;
     if (
       time <= seconds + 0.01 &&
-      seconds < time + 1 &&
-      (index === -1 || time >= pairs[index].flash)
+      seconds < time + 0.85 &&
+      (index === -1 || time > pairs[index].flash)
     )
       index = i;
   }
   return index;
+}
+
+type Marker = {
+  index: number;
+  square: ReturnType<typeof burstSquare> | null;
+  compact: boolean;
+};
+
+// Give a tapped result first choice of label space, even if another flash
+// occurs during the short seek forward to show the expanding sparks.
+export function markers(
+  pairs: Pair[],
+  seconds: number,
+  selected: number,
+  videoWidth: number,
+  videoHeight: number,
+  playerWidth: number,
+  playerHeight: number,
+) {
+  const result: Marker[] = [];
+  if (!videoWidth || !videoHeight || !playerWidth || !playerHeight)
+    return result;
+  const age = seconds - pairs[selected]?.flash;
+  const primary =
+    age >= -0.01 && age <= 0.2 ? selected : burstAt(pairs, seconds);
+  if (primary < 0) return result;
+  const source = pairs[primary].source;
+  if (source?.kind === "diffuse")
+    result.push({ index: primary, square: null, compact: false });
+  function add(index: number) {
+    const { source, flash } = pairs[index];
+    if (
+      source?.kind !== "visible" ||
+      flash > seconds + 0.01 ||
+      seconds >= flash + 0.85
+    )
+      return;
+    let position: { x: number; y: number } = source;
+    for (const point of source.path ?? []) {
+      if (point.time > seconds) break;
+      position = point;
+    }
+    if (position.x < 0 || position.x > 1 || position.y < 0 || position.y > 1)
+      return;
+    const square = burstSquare(
+      { ...source, x: position.x, y: position.y },
+      videoWidth,
+      videoHeight,
+      playerWidth,
+      playerHeight,
+    );
+    // Successive shells can reuse an origin. Keep the focused square
+    // legible there, while retaining every simultaneous source.
+    if (
+      result.some(
+        (other) =>
+          other.square &&
+          pairs[other.index].flash !== flash &&
+          Math.hypot(
+            other.square.left +
+              other.square.side / 2 -
+              square.left -
+              square.side / 2,
+            other.square.top +
+              other.square.side / 2 -
+              square.top -
+              square.side / 2,
+          ) < 10,
+      )
+    )
+      return;
+    result.push({ index, square, compact: false });
+  }
+  add(primary);
+  for (let i = 0; i < pairs.length; i++) if (i !== primary) add(i);
+
+  // Try the other side of a box when the label would cover a neighboring
+  // burst. If two labels crowd each other, keep the secondary number only.
+  const labels: { x: number; y: number }[] = [];
+  for (const marker of result) {
+    const box = marker.square;
+    if (!box) continue;
+    const clear = (y: number) =>
+      y >= 14 &&
+      y <= playerHeight - 14 &&
+      !result.some(
+        ({ square }) =>
+          square &&
+          square !== box &&
+          Math.abs(square.left + square.side / 2 - box.labelX) <
+            50 + square.side / 2 &&
+          y + 14 > square.top &&
+          y - 14 < square.top + square.side,
+      );
+    const top = box.top - 14,
+      bottom = box.top + box.side + 14;
+    if (
+      (!clear(top) || (source?.kind === "diffuse" && top < 56)) &&
+      clear(bottom)
+    )
+      box.above = false;
+    box.labelY = box.above ? box.top : box.top + box.side;
+    const y = box.above ? top : bottom;
+    marker.compact = labels.some(
+      (other) =>
+        Math.abs(other.x - box.labelX) < 100 && Math.abs(other.y - y) < 30,
+    );
+    labels.push({ x: box.labelX, y });
+  }
+  return result;
 }
 
 export const metres = (pair: Pair, temp: number) =>
@@ -123,71 +233,121 @@ export function pairEvents(
 
   // Score monotone one-to-one alignments. Either stream can skip an event.
   // Nearby flashes with similar delays provide evidence for a shared launch site.
-  const options = flashes.map((f) =>
-    sounds.filter((t) => t > f + 0.025 && t <= f + 10).map((t) => t - f),
-  );
-  // One match outweighs all possible similarity bonuses across the clip.
+  // The admissible ten-second window moves only forwards. Keep its
+  // columns, not a flashes × sounds table for the whole recording.
+  let start = 0,
+    stop = 0;
+  const windows = flashes.map((flash) => {
+    while (start < sounds.length && sounds[start] - flash <= 0.025) start++;
+    while (stop < sounds.length && sounds[stop] - flash <= 10) stop++;
+    const delays = sounds.slice(start, stop).map((t) => t - flash);
+    return { start, delays, steps: new Uint8Array(delays.length) };
+  });
+  // For isolated bursts, one match outweighs all similarity bonuses. In a
+  // barrage, filling every row can shift the entire show several seconds.
+  // Penalize matches that cross many other flashes and possible booms.
   const maxBonus = 3;
-  const matchWeight = maxBonus * Math.min(flashes.length, sounds.length) + 1;
-  const width = sounds.length + 1;
-  const steps = new Uint8Array((flashes.length + 1) * width);
-  let prev = new Int32Array(width);
-  for (let i = 1; i <= flashes.length; i++) {
-    const row = new Int32Array(width);
-    const nearby = options.slice(Math.max(0, i - 5), i + 4);
-    for (let j = 1; j < width; j++) {
-      const index = i * width + j;
-      row[j] = prev[j];
-      if (row[j - 1] > row[j]) {
-        row[j] = row[j - 1];
-        steps[index] = 1;
+  const crowded = windows.some(({ delays }) => delays.length >= 8);
+  const matchWeight = crowded
+    ? 6
+    : maxBonus * Math.min(flashes.length, sounds.length) + 1;
+  let before = 0;
+  const flashesBefore = sounds.map((t) => {
+    while (before < flashes.length && flashes[before] < t) before++;
+    return before;
+  });
+  let prev = new Int32Array(1),
+    offset = 0;
+  for (let i = 0; i < windows.length; i++) {
+    const { start, delays, steps } = windows[i];
+    const row = new Int32Array(delays.length + 1);
+    // Beyond the preceding window, skipping sounds carries its last score.
+    const above = (j: number) => prev[Math.min(j - offset, prev.length - 1)];
+    row[0] = above(start);
+    const nearby = windows.slice(Math.max(0, i - 4), i + 5);
+    const cursors = new Uint32Array(nearby.length);
+    for (let k = 0; k < delays.length; k++) {
+      const j = start + k,
+        delay = delays[k];
+      row[k + 1] = above(j + 1);
+      if (row[k] > row[k + 1]) {
+        row[k + 1] = row[k];
+        steps[k] = 1;
       }
-      const delay = sounds[j - 1] - flashes[i - 1];
-      if (delay <= 0.025 || delay > 10) continue;
-      const support =
-        nearby.filter((set) => set.some((d) => Math.abs(d - delay) < 0.16))
-          .length - 1;
-      const score = prev[j - 1] + matchWeight + Math.min(support, maxBonus);
-      if (score > row[j]) {
-        row[j] = score;
-        steps[index] = 2;
+      // As the candidate delay increases, resume each neighboring search
+      // from its previous lower bound.
+      let support = 0;
+      for (let n = 0; n < nearby.length; n++) {
+        const set = nearby[n].delays;
+        let c = cursors[n];
+        while (c < set.length && delay - set[c] >= 0.16) c++;
+        cursors[n] = c;
+        if (c < set.length && Math.abs(set[c] - delay) < 0.16) support++;
+      }
+      const overlap = flashesBefore[j] - i - 1 + k;
+      const penalty = crowded ? Math.max(0, overlap - 2) : 0;
+      const score =
+        above(j) + matchWeight + Math.min(support - 1, maxBonus) - penalty;
+      if (score > row[k + 1]) {
+        row[k + 1] = score;
+        steps[k] = 2;
       }
     }
     prev = row;
+    offset = start;
   }
   const matches: Pair[] = [];
-  let i = flashes.length,
-    j = sounds.length;
-  while (i && j) {
-    const step = steps[i * width + j];
-    if (step === 1) {
-      j--;
-      continue;
-    }
-    if (step === 2) matches.push({ flash: flashes[i - 1], boom: sounds[--j] });
-    i--;
+  let j = sounds.length - 1;
+  for (let i = windows.length - 1; i >= 0 && j >= 0; i--) {
+    const { steps, start } = windows[i];
+    j = Math.min(j, start + steps.length - 1);
+    while (j >= start && steps[j - start] === 1) j--;
+    if (j >= start && steps[j - start] === 2)
+      matches.push({ flash: flashes[i], boom: sounds[j--] });
   }
   return matches.reverse();
 }
 
 export function align(flashes: number[], sounds: number[], end?: number) {
-  const matches = new Map(
-    pairEvents(flashes, sounds, end).map((pair) => [pair.flash, pair.boom]),
+  // Matches are ordered and one-to-one. Identical timestamps still represent
+  // distinct sources, and a single recorded boom can belong to only one.
+  const matches = pairEvents(flashes, sounds, end);
+  let next = 0;
+  const booms = flashes.map((flash) =>
+    matches[next]?.flash === flash ? matches[next++].boom : undefined,
   );
-  return flashes.map((flash) => {
-    const boom = matches.get(flash);
-    const uncertain =
-      boom !== undefined &&
-      (flashes.some(
-        (f) =>
-          f !== flash &&
-          f < boom &&
-          f > boom - 10 &&
-          (matches.get(f) ?? Infinity) > flash,
-      ) ||
-        sounds.some((t) => t !== boom && t > flash && t < boom));
+  let start = 0,
+    sound = 0;
+  return flashes.map((flash, i) => {
+    const boom = booms[i];
+    let uncertain = false;
+    if (boom !== undefined) {
+      // Both input sequences and the matched booms are chronological.
+      while (start < flashes.length && flashes[start] <= boom - 10) start++;
+      while (sound < sounds.length && sounds[sound] <= flash) sound++;
+      uncertain = sounds[sound] < boom;
+      for (
+        let j = start;
+        !uncertain && j < flashes.length && flashes[j] < boom;
+        j++
+      )
+        if (j !== i && (booms[j] ?? Infinity) > flash) uncertain = true;
+    }
     return { flash, boom, uncertain };
   });
+}
+
+export function matchDetections(
+  detections: { flash: number; source: FlashSource }[],
+  levels: Float32Array,
+  duration: number,
+) {
+  const events = align(
+    detections.map((d) => d.flash),
+    onsets(levels),
+    duration,
+  );
+  return events.map((pair, i) => ({ ...pair, source: detections[i].source }));
 }
 
 // Ignore faint codec pre-echo immediately before a much louder transient.
@@ -202,33 +362,15 @@ export function onsets(levels: Float32Array) {
       levels[i] > (3 * sum) / Math.min(i, 20) &&
       levels[i] > levels[i - 1] * 1.3
     ) {
+      // Two sharp attacks can be close together. Require the previous
+      // impulse to have subsided before accepting a second one that early.
+      const last = Math.round((found.at(-1) ?? -1) * 100);
+      if (i - last < 27 && levels[i - 1] > levels[i] * 0.35) continue;
       found.push(i / 100);
-      i += 26;
+      i += 13;
     }
   }
   return found;
-}
-
-// Positive changes within small tiles preserve distant flashes against a dark sky.
-export function flashScore(
-  current: Uint8ClampedArray,
-  previous: Uint8ClampedArray,
-) {
-  const tiles = new Float32Array(16 * 12);
-  for (let p = 0; p < 128 * 96; p++) {
-    const n = p * 4;
-    const v = Math.max(current[n], current[n + 1], current[n + 2]);
-    const old = Math.max(previous[n], previous[n + 1], previous[n + 2]);
-    if (v > 75 && v > old)
-      tiles[(p >> 10) * 16 + ((p % 128) >> 3)] += (v - old) / 64;
-  }
-  const score = Math.max(...tiles);
-  const index = tiles.indexOf(score);
-  return {
-    score,
-    x: ((index % 16) + 0.5) / 16,
-    y: (Math.floor(index / 16) + 0.5) / 12,
-  };
 }
 
 // Sum energy, not amplitudes, so opposite-phase stereo channels cannot cancel.
@@ -246,17 +388,4 @@ export function accumulateEnergy(
         levels[index] += data[i] ** 2 * weight;
     }
   }
-}
-
-// Lossless trims can expose negative-time preroll frames to a decoder.
-// Use them for the brightness baseline but never report them as bursts.
-export function isFlash(
-  time: number,
-  score: number,
-  baseline: number,
-  previous = -1,
-) {
-  return (
-    time >= 0 && score > Math.max(14, baseline * 3.2) && time - previous > 0.38
-  );
 }

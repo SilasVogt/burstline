@@ -1,13 +1,6 @@
-import {
-  isFlash,
-  accumulateEnergy,
-  align,
-  flashScore,
-  onsets,
-} from "../shared/signal";
-
+import { accumulateEnergy, matchDetections } from "../shared/signal";
+import { FlashDetector } from "../shared/detector";
 import { audioTrack } from "./audio-track";
-import { locateFlash, type FlashSource } from "../shared/flash-source";
 
 export type Scan = Awaited<ReturnType<typeof scan>>;
 
@@ -55,10 +48,8 @@ export async function scan(
   canvas.width = 128;
   canvas.height = 96;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  let prev: Uint8ClampedArray | undefined;
-  let baseline = 0;
-  const flashes: number[] = [];
-  const sources = new Map<number, FlashSource>();
+  ctx.imageSmoothingQuality = "high";
+  const detector = new FlashDetector();
   let lastTime = -1;
   function frame(t: number) {
     if (t <= lastTime || video.readyState < 2) return;
@@ -70,20 +61,7 @@ export async function scan(
     progress(t / duration);
     ctx.drawImage(video, 0, 0, 128, 96);
     const pixels = ctx.getImageData(0, 0, 128, 96).data;
-    if (prev) {
-      // The display can refresh faster than the recording. Repeated frames
-      // should not lower the threshold during an expanding burst.
-      let i = 0;
-      while (i < pixels.length && pixels[i] === prev[i]) i++;
-      if (i === pixels.length) return;
-      const { score } = flashScore(pixels, prev);
-      if (isFlash(t, score, baseline, flashes.at(-1))) {
-        flashes.push(t);
-        sources.set(t, locateFlash(pixels, prev));
-      }
-      baseline = 0.85 * baseline + 0.15 * score;
-    }
-    prev = pixels;
+    detector.add(t, pixels);
   }
   const power = new Float32Array(Math.ceil(duration * 100));
   const audio = new AudioContext();
@@ -227,13 +205,12 @@ export async function scan(
       throw Error(
         "No sound detected. Choose the original video with its audio track.",
       );
-    if (!prev || lastTime <= 0 || duration - lastTime > 0.75)
+    if (lastTime <= 0 || duration - lastTime > 0.75)
       throw Error("No video frames detected. Try opening the clip in Safari.");
-    const pairs = align(flashes, onsets(levels), duration).map((pair) => ({
-      ...pair,
-      source: sources.get(pair.flash),
-    }));
-    return { duration, levels, pairs };
+    const pairs = matchDetections(detector.results(), levels, duration);
+    // Only the streaming fallback rerouted the element's audio into the
+    // analysis context. Native playback can reuse the original decoder.
+    return { duration, levels, pairs, needsNewPlayer: !decoded };
   } finally {
     video.pause();
     await audio.close().catch(() => {});
