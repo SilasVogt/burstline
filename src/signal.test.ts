@@ -114,3 +114,14 @@ test("a long recorded tail rules out a delay that would need a clipped boom", ()
   const rows = align([1, 4, 7.2, 10], [1.4, 4.4, 7.4, 10.6], 16);
   expect(rows.map((row) => row.boom)).toEqual([1.4, 4.4, 7.4, 10.6]);
 });
+test.each([false, true])(
+  "a stray sound after the first flash does not shift overlapping bursts (clipped: %s)",
+  (clipped) => {
+    const flashes = [1, 3.1, 5.3];
+    if (clipped) flashes.push(7.4);
+    const rows = align(flashes, [1.5, 3.5, 5.6, 7.8], 8);
+    expect(rows.slice(0, 3).map((row) => row.boom)).toEqual([3.5, 5.6, 7.8]);
+    expect(rows.slice(0, 3).every((row) => row.uncertain)).toBe(true);
+    if (clipped) expect(rows[3].boom).toBeUndefined();
+  },
+);
