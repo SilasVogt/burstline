@@ -1,4 +1,10 @@
-import { metres, type Pair } from "../lakebed/shared/signal";
+import {
+  burstAt,
+  metres,
+  reviewTime,
+  type Pair,
+} from "../lakebed/shared/signal";
+import { burstSquare } from "../lakebed/shared/flash-source";
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const dialog = document.querySelector("dialog")!;
@@ -105,11 +111,7 @@ async function start(upload?: File) {
       if (!pair || signal.aborted || el("fallback").hidden) return;
       const token = (snapshot = new AbortController()).signal;
       try {
-        const src = await stillFrame(
-          blob,
-          Math.min(pair.flash + 0.2, duration - 0.001),
-          token,
-        );
+        const src = await stillFrame(blob, reviewTime(pair, duration), token);
         if (src && !token.aborted) {
           still.src = src;
           still.hidden = false;
@@ -180,40 +182,42 @@ function draw() {
 }
 function marker() {
   const tag = el("marker");
-  const burst = !still.hidden
-    ? pairs[selected]
-    : pairs
-        .filter(
-          (p) =>
-            p.x !== undefined &&
-            p.flash <= playhead + 0.01 &&
-            playhead - p.flash < 0.95,
-        )
-        .at(-1);
+  const box = el("burst-box");
+  box.hidden = true;
+  const burst = pairs[still.hidden ? burstAt(pairs, playhead) : selected];
   tag.hidden = true;
   const target = still.hidden ? video : still;
   const width = still.hidden ? video.videoWidth : still.naturalWidth;
   const height = still.hidden ? video.videoHeight : still.naturalHeight;
-  if (
-    !burst ||
-    burst.boom === undefined ||
-    burst.x === undefined ||
-    !width ||
-    target.hidden ||
-    !temp.value ||
-    !temp.validity.valid
-  )
-    return;
-  const scale = Math.min(
-    target.clientWidth / width,
-    target.clientHeight / height,
-  );
-  const x = target.clientWidth / 2 + (burst.x - 0.5) * scale * width;
-  const y = target.clientHeight / 2 + ((burst.y ?? 0.5) - 0.5) * scale * height;
-  tag.style.left = Math.max(42, Math.min(x, target.clientWidth - 42)) + "px";
-  tag.style.top =
-    Math.max(18, Math.min(y - 32, target.clientHeight - 20)) + "px";
-  tag.textContent = metres(burst, temp.valueAsNumber) + " m";
+  if (!burst?.source || !width || !height || target.hidden) return;
+  const distance =
+    burst.boom !== undefined && temp.value && temp.validity.valid
+      ? metres(burst, temp.valueAsNumber) + " m"
+      : "No distance";
+  if (burst.source.kind === "visible") {
+    const square = burstSquare(
+      burst.source,
+      width,
+      height,
+      target.clientWidth,
+      target.clientHeight,
+    );
+    box.style.left = square.left + "px";
+    box.style.top = square.top + "px";
+    box.style.width = box.style.height = square.side + "px";
+    box.hidden = false;
+    tag.style.left = square.labelX + "px";
+    tag.style.top = square.labelY + "px";
+    tag.style.transform = square.above
+      ? "translate(-50%, -100%)"
+      : "translateX(-50%)";
+    tag.textContent = distance;
+  } else {
+    tag.style.left = "50%";
+    tag.style.top = "12px";
+    tag.style.transform = "translateX(-50%)";
+    tag.textContent = "Possibly off-screen · " + distance;
+  }
   tag.hidden = false;
 }
 still.onload = marker;
@@ -250,8 +254,9 @@ function render() {
       '</span><span class="delay"></span><strong></strong></button>';
     article.querySelector("button")!.onclick = () => {
       selected = index;
-      seek(Math.min(duration, pair.flash + 0.15));
+      seek(reviewTime(pair, duration));
       render();
+      el("player").scrollIntoView({ block: "nearest" });
     };
     if (active) {
       const edit = document.createElement("div");
@@ -281,8 +286,7 @@ function render() {
             pair[key] = t;
             pair.uncertain = false;
             if (key === "flash") {
-              delete pair.x;
-              delete pair.y;
+              delete pair.source;
               showFrame();
             }
             seek(t);
@@ -312,12 +316,16 @@ function measure() {
   marker();
   document.querySelectorAll("article").forEach((a, i) => {
     const pair = pairs[i];
-    a.querySelector(".delay")!.textContent =
+    const delay =
       pair.boom === undefined
         ? "No boom found"
         : (pair.boom - pair.flash).toFixed(2) +
           " s" +
           (pair.uncertain ? " · Check" : "");
+    a.querySelector(".delay")!.textContent =
+      pair.source?.kind === "diffuse"
+        ? delay + " · Possibly off-screen"
+        : delay;
     a.querySelector("strong")!.textContent =
       pair.boom !== undefined && temp.value && temp.validity.valid
         ? metres(pair, temp.valueAsNumber) + " m"

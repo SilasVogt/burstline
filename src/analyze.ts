@@ -12,6 +12,7 @@ import {
   align,
   accumulateEnergy,
 } from "../lakebed/shared/signal";
+import { locateFlash, type FlashSource } from "../lakebed/shared/flash-source";
 
 export async function analyze(
   file: Blob,
@@ -61,7 +62,7 @@ export async function analyze(
     }
     for (let i = 0; i < levels.length; i++) levels[i] = Math.sqrt(levels[i]);
     const flashes: number[] = [];
-    const positions = new Map<number, { x: number; y: number }>();
+    const sources = new Map<number, FlashSource>();
     let previous: Uint8ClampedArray | undefined;
     let baseline = 0;
     const sink = new CanvasSink(video, {
@@ -73,11 +74,10 @@ export async function analyze(
     for await (const { canvas, timestamp } of sink.canvases()) {
       const pixels = canvas.getContext("2d")!.getImageData(0, 0, 128, 96).data;
       if (previous) {
-        const { score, x, y } = flashScore(pixels, previous);
+        const { score } = flashScore(pixels, previous);
         if (isFlash(timestamp, score, baseline, flashes.at(-1))) {
-          const t = timestamp;
-          flashes.push(t);
-          positions.set(t, { x, y });
+          flashes.push(timestamp);
+          sources.set(timestamp, locateFlash(pixels, previous));
         }
         baseline = 0.85 * baseline + 0.15 * score;
       }
@@ -89,7 +89,7 @@ export async function analyze(
       levels,
       pairs: align(flashes, onsets(levels), duration).map((pair) => ({
         ...pair,
-        ...positions.get(pair.flash),
+        source: sources.get(pair.flash),
       })),
     };
   } finally {

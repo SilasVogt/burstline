@@ -1,10 +1,33 @@
+import type { FlashSource } from "./flash-source";
+
 export type Pair = {
   flash: number;
   boom?: number;
   uncertain?: boolean;
-  x?: number;
-  y?: number;
+  source?: FlashSource;
 };
+// Give sparks time to expand, but show a short-lived reflection at onset.
+export function reviewTime(pair: Pair, duration: number) {
+  const offset = pair.source?.kind === "diffuse" ? 0.02 : 0.16;
+  return Math.min(pair.flash + offset, Math.max(pair.flash, duration - 0.001));
+}
+
+// Edits and additions can leave the list out of order. An unlocated flash
+// must also dismiss the previous square when it becomes the current event.
+export function burstAt(pairs: Pair[], seconds: number) {
+  let index = -1;
+  for (let i = 0; i < pairs.length; i++) {
+    const time = pairs[i].flash;
+    if (
+      time <= seconds + 0.01 &&
+      seconds < time + 1 &&
+      (index === -1 || time >= pairs[index].flash)
+    )
+      index = i;
+  }
+  return index;
+}
+
 export const metres = (pair: Pair, temp: number) =>
   pair.boom === undefined
     ? undefined

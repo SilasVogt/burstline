@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { metres, type Pair } from "../shared/signal";
+import { burstAt, metres, reviewTime, type Pair } from "../shared/signal";
+import { burstSquare } from "../shared/flash-source";
 import { scan, type Scan } from "./scan";
 
 const sample =
@@ -235,6 +236,10 @@ export function App() {
     }
     setSeconds(t);
   }
+  function showBurst(t: number) {
+    seek(t);
+    video.current?.scrollIntoView({ block: "nearest" });
+  }
   async function start() {
     const v = video.current;
     if (!v || !clip || !ready || mode !== "ready") return;
@@ -260,7 +265,7 @@ export function App() {
       setPairs(result.pairs);
       setMode("results");
       setSeconds(
-        Math.min(result.duration, (result.pairs[0]?.flash ?? 0) + 0.16),
+        result.pairs.length ? reviewTime(result.pairs[0], result.duration) : 0,
       );
     } catch (e) {
       if (!token.signal.aborted) {
@@ -306,8 +311,7 @@ export function App() {
     const old = pairs[selected];
     const pair = { ...old, flash, boom, uncertain: false };
     if (Math.abs(old.flash - flash) > 0.001) {
-      delete pair.x;
-      delete pair.y;
+      delete pair.source;
     }
     setPairs(pairs.map((p, i) => (i === selected ? pair : p)));
     setDraft(false);
@@ -359,34 +363,53 @@ export function App() {
   }, [data, pairs, selected, seconds]);
 
   const v = video.current;
-  const visible = pairs.findLast(
-    (p) =>
-      p.x !== undefined &&
-      p.boom !== undefined &&
-      p.flash <= seconds + 0.01 &&
-      seconds < p.flash + 1,
-  );
   function overlay() {
-    if (!visible || !v || !v.videoWidth || !valid) return null;
-    const scale = Math.min(
-      v.clientWidth / v.videoWidth,
-      v.clientHeight / v.videoHeight,
-    );
-    const x =
-      v.clientWidth / 2 + ((visible.x ?? 0.5) - 0.5) * scale * v.videoWidth;
-    const y =
-      v.clientHeight / 2 + ((visible.y ?? 0.5) - 0.5) * scale * v.videoHeight;
+    const markerIndex = burstAt(pairs, seconds);
+    const burst = pairs[markerIndex];
+    if (!burst?.source || !v || !v.videoWidth || !v.videoHeight) return null;
+    const square =
+      burst.source.kind === "visible"
+        ? burstSquare(
+            burst.source,
+            v.videoWidth,
+            v.videoHeight,
+            v.clientWidth,
+            v.clientHeight,
+          )
+        : null;
     return (
-      <div
-        key={size}
-        style={{
-          left: Math.max(55, Math.min(v.clientWidth - 55, x)),
-          top: Math.max(20, y - 29),
-        }}
-        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white px-3 py-1 text-sm font-bold text-slate-950 shadow-lg"
-      >
-        {distance(visible)}
-        {visible.uncertain ? " ?" : ""}
+      <div key={size} className="pointer-events-none absolute inset-0">
+        {square && (
+          <div
+            data-burst-box={markerIndex + 1}
+            style={{
+              left: square.left,
+              top: square.top,
+              width: square.side,
+              height: square.side,
+            }}
+            className="absolute rounded-[4px] border-2 border-white shadow-[0_0_0_1px_#070d26aa,inset_0_0_0_1px_#070d26aa]"
+          />
+        )}
+        <div
+          style={{ left: square?.labelX ?? "50%", top: square?.labelY ?? 12 }}
+          className={
+            "absolute flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-sm font-semibold tabular-nums text-white shadow-md " +
+            (square ? "bg-[#233fde] " : "bg-[#131932ed] ") +
+            (square?.above ? "-translate-y-full" : "")
+          }
+        >
+          <span className="grid size-5 place-content-center rounded-full bg-white text-xs font-bold text-[#233fde]">
+            {markerIndex + 1}
+          </span>
+          {!square && <span>Possibly off-screen</span>}
+          {burst.boom !== undefined && valid && (
+            <span>
+              {distance(burst)}
+              {burst.uncertain ? " ?" : ""}
+            </span>
+          )}
+        </div>
       </div>
     );
   }
@@ -606,8 +629,10 @@ export function App() {
                           );
                           return;
                         }
-                        if (mode === "results") el.currentTime = seconds;
-                        else setReady(true);
+                        if (mode === "results") {
+                          el.currentTime = seconds;
+                          resize((n) => n + 1);
+                        } else setReady(true);
                       }}
                       onError={() => {
                         reset();
@@ -737,7 +762,7 @@ export function App() {
                               if (draft && i !== selected) cancelEdit();
                               select(i);
                               if (!draft) setEdit(false);
-                              seek(Math.min(data.duration, p.flash + 0.16));
+                              showBurst(reviewTime(p, data.duration));
                             }}
                           >
                             <span
@@ -759,6 +784,11 @@ export function App() {
                                 : (p.boom - p.flash).toFixed(2) + " s delay"}
                               {p.uncertain && (
                                 <span className="text-amber-700"> · Check</span>
+                              )}
+                              {p.source?.kind === "diffuse" && (
+                                <span className="block font-medium text-amber-800">
+                                  Possibly off-screen
+                                </span>
                               )}
                             </span>
                             <strong className="text-[21px] font-semibold tracking-tight tabular-nums">
@@ -839,7 +869,7 @@ export function App() {
                                 <button
                                   className={subtle + " flex-1 text-sm"}
                                   onClick={() => {
-                                    seek(p.flash);
+                                    showBurst(p.flash);
                                     void video.current?.play().catch(() => {});
                                   }}
                                 >
@@ -898,6 +928,10 @@ export function App() {
         <p className="my-4 leading-6">
           Burstline pairs bright flashes with sharp sounds up to 10 seconds
           later. Each distance includes the height of the burst.
+        </p>
+        <p className="mb-4 leading-6">
+          A square marks the likely source. If only the ground or clouds light
+          up, the burst may be off-screen. You can still check its timing.
         </p>
         <p className="mb-5 leading-6 text-slate-600">
           Start filming before the first flash. Use normal speed and keep the

@@ -7,6 +7,7 @@ import {
 } from "../shared/signal";
 
 import { audioTrack } from "./audio-track";
+import { locateFlash, type FlashSource } from "../shared/flash-source";
 
 export type Scan = Awaited<ReturnType<typeof scan>>;
 
@@ -57,7 +58,7 @@ export async function scan(
   let prev: Uint8ClampedArray | undefined;
   let baseline = 0;
   const flashes: number[] = [];
-  const positions = new Map<number, { x: number; y: number }>();
+  const sources = new Map<number, FlashSource>();
   let lastTime = -1;
   function frame(t: number) {
     if (t <= lastTime || video.readyState < 2) return;
@@ -75,10 +76,10 @@ export async function scan(
       let i = 0;
       while (i < pixels.length && pixels[i] === prev[i]) i++;
       if (i === pixels.length) return;
-      const { score, x, y } = flashScore(pixels, prev);
+      const { score } = flashScore(pixels, prev);
       if (isFlash(t, score, baseline, flashes.at(-1))) {
         flashes.push(t);
-        positions.set(t, { x, y });
+        sources.set(t, locateFlash(pixels, prev));
       }
       baseline = 0.85 * baseline + 0.15 * score;
     }
@@ -230,7 +231,7 @@ export async function scan(
       throw Error("No video frames detected. Try opening the clip in Safari.");
     const pairs = align(flashes, onsets(levels), duration).map((pair) => ({
       ...pair,
-      ...positions.get(pair.flash),
+      source: sources.get(pair.flash),
     }));
     return { duration, levels, pairs };
   } finally {

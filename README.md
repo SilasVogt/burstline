@@ -11,6 +11,8 @@ Estimate how far each firework was from the camera. Burstline locates flashes in
 3. Tap **Analyze video**. Keep the tab visible while the clip plays through.
 4. Tap a burst to see it in the video. Scrub the waveform, replay a burst, or use **Edit timing** to correct its flash and sound. Leave the sound blank to clear a bad match. You can also add a missed burst at the playhead.
 
+A square marks where the analyzer found a bright, localized burst. If the ground, clouds or smoke light up without a clear source, **Possibly off-screen** appears instead. The flash can still be timed against a boom. The square marks the estimated origin at the flash, so moving the camera can shift the burst away from it during playback. Editing the flash time clears its original location.
+
 The sample has delays of 1.40, 0.80 and 1.90 seconds. At 20 °C expect about 481 m, 275 m and 652 m. Frame timing varies by device. Use the settings button to change the temperature or switch to feet.
 
 ## Recording and measurement limits
@@ -19,7 +21,7 @@ Use normal-speed clips up to ten minutes long. Start before the first flash and 
 
 The analyzer measures brightness increases on a 16 × 12 grid and detects sharp changes in 10 ms audio windows. It pairs flashes and sounds in time order, looks for consistent delays and allows up to ten seconds per boom. Distance in metres is the delay in seconds multiplied by `331.3 + 0.606 × temperature in °C`. This is the straight-line distance to the burst, including its height.
 
-Overlapping bursts, echoes, edits, frame rate, camera movement, wind and recording sync can all affect results. **Check** flags some ambiguous matches. Even an unflagged estimate can be wrong.
+The analyzer looks for a compact bright region with a sharp falloff around it. Small reflections can resemble a burst, and a close or obscured firework can look like indirect light. Overlapping bursts, echoes, edits, frame rate, camera movement, wind and recording sync can all affect results. **Check** flags some ambiguous matches. Even an unflagged estimate can be wrong.
 
 ## Development
 
